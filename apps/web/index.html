@@ -3,18 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ChatAI</title>
+    <title>CAI</title>
     <script>
       (() => {
         try {
           const root = document.documentElement;
           const storage = window.localStorage;
-          const theme = storage.getItem("chatai-theme");
-          const density = storage.getItem("chatai-density");
-          const accent = storage.getItem("chatai-accent");
-          const motion = storage.getItem("chatai-motion");
-          const mood = storage.getItem("chatai-visual-mood");
-          const intensityValue = storage.getItem("chatai-soft-intensity");
+          const theme = storage.getItem("cai-theme");
+          const density = storage.getItem("cai-density");
+          const accent = storage.getItem("cai-accent");
+          const motion = storage.getItem("cai-motion");
+          const mood = storage.getItem("cai-visual-mood");
+          const intensityValue = storage.getItem("cai-soft-intensity");
           const intensityNumber = intensityValue === null ? 55 : Number(intensityValue);
           const intensity = Number.isFinite(intensityNumber) ? Math.min(100, Math.max(0, Math.round(intensityNumber))) : 55;
           root.dataset.theme = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";

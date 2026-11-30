@@ -1,4 +1,4 @@
-# ChatAI
+# CAI
 
 这个项目可以理解为一个“可自己部署的网页版 AI 助手”，使用方式类似 ChatGPT，但对话记录、账号、文件和常用提示词都由自己的系统管理。
 它主要能做什么
@@ -69,7 +69,7 @@
 4. Create Prisma's development shadow database:
 
    ```bash
-   docker compose exec -T mysql mysql -uroot -pchatai_root -e "CREATE DATABASE IF NOT EXISTS chatai_shadow;"
+   docker compose exec -T mysql mysql -uroot -pcai_root -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
    ```
 
 5. Generate Prisma Client and run migrations:

@@ -1,5 +1,5 @@
 {
-  "name": "@chatai/api",
+  "name": "@cai/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "prisma:studio": "prisma studio"
   },
   "dependencies": {
-    "@chatai/shared": "0.1.0",
+    "@cai/shared": "0.1.0",
     "@fastify/cors": "^11.0.0",
     "@fastify/multipart": "^9.2.1",
     "@prisma/client": "^6.10.0",

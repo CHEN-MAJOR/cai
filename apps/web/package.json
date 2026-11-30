@@ -1,5 +1,5 @@
 {
-  "name": "@chatai/web",
+  "name": "@cai/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@chatai/shared": "0.1.0",
+    "@cai/shared": "0.1.0",
     "@lucide/vue": "^1.23.0",
     "dompurify": "^3.4.11",
     "highlight.js": "^11.11.1",

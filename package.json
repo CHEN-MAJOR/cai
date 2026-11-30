@@ -1,5 +1,5 @@
 {
-  "name": "chatai",
+  "name": "cai",
   "version": "0.1.0",
   "private": true,
   "workspaces": [
@@ -7,12 +7,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run build -w @chatai/shared && concurrently -n api,web -c green,cyan \"npm run dev -w @chatai/api\" \"npm run dev -w @chatai/web\"",
-    "dev:api": "npm run dev -w @chatai/api",
-    "dev:web": "npm run dev -w @chatai/web",
-    "build": "npm run build -w @chatai/shared && npm run build -w @chatai/api && npm run build -w @chatai/web",
-    "prisma:generate": "npm run prisma:generate -w @chatai/api",
-    "prisma:migrate": "npm run prisma:migrate -w @chatai/api"
+    "dev": "npm run build -w @cai/shared && concurrently -n api,web -c green,cyan \"npm run dev -w @cai/api\" \"npm run dev -w @cai/web\"",
+    "dev:api": "npm run dev -w @cai/api",
+    "dev:web": "npm run dev -w @cai/web",
+    "build": "npm run build -w @cai/shared && npm run build -w @cai/api && npm run build -w @cai/web",
+    "prisma:generate": "npm run prisma:generate -w @cai/api",
+    "prisma:migrate": "npm run prisma:migrate -w @cai/api"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",

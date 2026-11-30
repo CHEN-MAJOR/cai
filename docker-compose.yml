@@ -1,13 +1,15 @@
+name: cai
+
 services:
   mysql:
     image: mysql:8.4
-    container_name: chatai-mysql
+    container_name: cai-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: chatai_root
-      MYSQL_DATABASE: chatai
-      MYSQL_USER: chatai
-      MYSQL_PASSWORD: chatai_pass
+      MYSQL_ROOT_PASSWORD: cai_root
+      MYSQL_DATABASE: cai
+      MYSQL_USER: cai
+      MYSQL_PASSWORD: cai_pass
     ports:
       - "3306:3306"
     volumes:

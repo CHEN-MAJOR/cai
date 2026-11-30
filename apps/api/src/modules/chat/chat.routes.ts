@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary } from "@chatai/shared";
+import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary } from "@cai/shared";
 import type { Attachment, Conversation, Message, MessageRole } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -272,7 +272,7 @@ async function buildContext(conversationId: string, leafId: string): Promise<AiC
     selected = leafIndex === -1 ? all : all.slice(0, leafIndex + 1);
   }
   return [
-    { role: "system", content: "你是 ChatAI，一个直接、清晰、可靠的中文 AI 助手。回答应贴近用户问题，必要时主动说明假设。" },
+    { role: "system", content: "你是 CAI，一个直接、清晰、可靠的中文 AI 助手。回答应贴近用户问题，必要时主动说明假设。" },
     ...selected.slice(-24).map((message) => ({
       role: mapRole(message.role),
       content: message.role === "USER" && message.attachments.length

@@ -1,7 +1,7 @@
 import type {
   AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
   ConversationGroup, ConversationSummary, PromptTemplate
-} from "@chatai/shared";
+} from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
 // Keep LAN access working without hard-coding the machine's current IP.
@@ -12,8 +12,8 @@ const API_BASE_URL = (configuredApiBaseUrl || (
     ? `${window.location.protocol}//${window.location.hostname}:4000`
     : "http://localhost:4000"
 )).replace(/\/+$/, "");
-const clientIdKey = "chatai-client-id";
-const tokenKey = "chatai-auth-token";
+const clientIdKey = "cai-client-id";
+const tokenKey = "cai-auth-token";
 const volatileStorage = new Map<string, string | null>();
 
 export interface AuthUser { id: string; name: string | null; email: string | null }

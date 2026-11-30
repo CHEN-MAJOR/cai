@@ -2,7 +2,7 @@
 
 ## MVP
 
-ChatAI starts as a practical AI chat workspace:
+CAI starts as a practical AI chat workspace:
 
 - Create and switch conversations
 - Stream assistant replies

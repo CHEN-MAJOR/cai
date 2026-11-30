@@ -4,7 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 export async function healthRoutes(app: FastifyInstance) {
   app.get("/", async () => ({
     ok: true,
-    service: "chatai-api"
+    service: "cai-api"
   }));
 
   app.get("/db", async (_request, reply) => {

@@ -16,7 +16,7 @@ try {
 }
 
 const shutdown = async () => {
-  app.log.info("Shutting down ChatAI API");
+  app.log.info("Shutting down CAI API");
   await app.close();
   await prisma.$disconnect();
 };

@@ -40,7 +40,7 @@ export type RemoveVisualPresetResult =
       presets: VisualPreset[];
     };
 
-export const CUSTOM_VISUAL_PRESETS_STORAGE_KEY = "chatai-custom-visual-presets";
+export const CUSTOM_VISUAL_PRESETS_STORAGE_KEY = "cai-custom-visual-presets";
 export const MAX_CUSTOM_VISUAL_PRESETS = 12;
 export const MAX_VISUAL_PRESET_NAME_LENGTH = 20;
 

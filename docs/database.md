@@ -42,6 +42,6 @@ Stores each chat message.
 After MySQL is running and `apps/api/.env` has a valid `DATABASE_URL`, run:
 
 ```bash
-docker compose exec -T mysql mysql -uroot -pchatai_root -e "CREATE DATABASE IF NOT EXISTS chatai_shadow;"
+docker compose exec -T mysql mysql -uroot -pcai_root -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
 npm run prisma:migrate
 ```

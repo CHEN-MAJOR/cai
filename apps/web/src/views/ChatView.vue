@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@chatai/shared";
+import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
 import {
   Archive, ArrowDown, Bot, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
@@ -39,7 +39,7 @@ const motionOptions = ["full", "subtle", "reduced"] as const;
 type MotionLevel = typeof motionOptions[number];
 const visualMoodOptions = ["cyber", "fusion", "soft"] as const;
 type VisualMood = typeof visualMoodOptions[number];
-const ACTIVE_VISUAL_PRESET_STORAGE_KEY = "chatai-active-visual-preset";
+const ACTIVE_VISUAL_PRESET_STORAGE_KEY = "cai-active-visual-preset";
 
 const accentLabels: Record<Accent, string> = {
   emerald: "翡翠绿",
@@ -134,14 +134,14 @@ const isWorkspaceLoading = ref(false);
 const isWorkspaceSyncing = ref(false);
 const workspaceBusyId = ref<string | null>(null);
 const workspaceError = ref("");
-const theme = ref<Theme>(readStoredChoice("chatai-theme", themeOptions, "system"));
-const density = ref<Density>(readStoredChoice("chatai-density", densityOptions, "comfortable"));
-const accent = ref<Accent>(readStoredChoice("chatai-accent", accentOptions, "emerald"));
-const motionLevel = ref<MotionLevel>(readStoredChoice("chatai-motion", motionOptions, "full"));
-const visualMood = ref<VisualMood>(readStoredChoice("chatai-visual-mood", visualMoodOptions, "cyber"));
-const softIntensity = ref(readStoredPercentage("chatai-soft-intensity", 55));
-const particlesEnabled = ref(readStoredBoolean("chatai-particles-enabled", true));
-const particleIntensity = ref(readStoredPercentage("chatai-particle-intensity", 45));
+const theme = ref<Theme>(readStoredChoice("cai-theme", themeOptions, "system"));
+const density = ref<Density>(readStoredChoice("cai-density", densityOptions, "comfortable"));
+const accent = ref<Accent>(readStoredChoice("cai-accent", accentOptions, "emerald"));
+const motionLevel = ref<MotionLevel>(readStoredChoice("cai-motion", motionOptions, "full"));
+const visualMood = ref<VisualMood>(readStoredChoice("cai-visual-mood", visualMoodOptions, "cyber"));
+const softIntensity = ref(readStoredPercentage("cai-soft-intensity", 55));
+const particlesEnabled = ref(readStoredBoolean("cai-particles-enabled", true));
+const particleIntensity = ref(readStoredPercentage("cai-particle-intensity", 45));
 const customVisualPresets = ref<VisualPreset[]>(loadCustomVisualPresets());
 const presetName = ref("");
 const editingPresetId = ref<string | null>(null);
@@ -217,7 +217,7 @@ const activeVisualPresetId = computed(() => {
 });
 
 onMounted(async () => {
-  draft.value = readLocalPreference("chatai-draft") || "";
+  draft.value = readLocalPreference("cai-draft") || "";
   window.addEventListener("keydown", handleGlobalShortcut);
   window.addEventListener("storage", handlePreferenceStorageChange);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
@@ -249,7 +249,7 @@ watch(
   [theme, density, accent, motionLevel, visualMood, softIntensity, particlesEnabled, particleIntensity],
   applyPreferences
 );
-watch(draft, (value) => writeLocalPreference("chatai-draft", value));
+watch(draft, (value) => writeLocalPreference("cai-draft", value));
 watch(lastAppliedVisualPresetId, (value) => {
   if (value) writeLocalPreference(ACTIVE_VISUAL_PRESET_STORAGE_KEY, value);
   else removeLocalPreference(ACTIVE_VISUAL_PRESET_STORAGE_KEY);
@@ -332,14 +332,14 @@ function applyPreferences() {
   document.documentElement.style.setProperty("--soft-glow-opacity", (normalizedSoftIntensity * .0034).toFixed(2));
   document.documentElement.style.setProperty("--soft-blur", `${Math.round(6 + normalizedSoftIntensity * .12)}px`);
   document.documentElement.style.setProperty("--particle-intensity", (normalizedParticleIntensity / 100).toFixed(2));
-  writeLocalPreference("chatai-theme", theme.value);
-  writeLocalPreference("chatai-density", density.value);
-  writeLocalPreference("chatai-accent", accent.value);
-  writeLocalPreference("chatai-motion", motionLevel.value);
-  writeLocalPreference("chatai-visual-mood", visualMood.value);
-  writeLocalPreference("chatai-soft-intensity", String(normalizedSoftIntensity));
-  writeLocalPreference("chatai-particles-enabled", String(particlesEnabled.value));
-  writeLocalPreference("chatai-particle-intensity", String(normalizedParticleIntensity));
+  writeLocalPreference("cai-theme", theme.value);
+  writeLocalPreference("cai-density", density.value);
+  writeLocalPreference("cai-accent", accent.value);
+  writeLocalPreference("cai-motion", motionLevel.value);
+  writeLocalPreference("cai-visual-mood", visualMood.value);
+  writeLocalPreference("cai-soft-intensity", String(normalizedSoftIntensity));
+  writeLocalPreference("cai-particles-enabled", String(particlesEnabled.value));
+  writeLocalPreference("cai-particle-intensity", String(normalizedParticleIntensity));
 }
 function setTheme(nextTheme: Theme) {
   if (theme.value === nextTheme) return;
@@ -523,7 +523,7 @@ async function submitMessage(options: { regenerateFromMessageId?: string } = {})
   if (!content || chatStore.isStreaming || isUploading.value) return;
   shouldAutoScroll.value = true;
   draft.value = "";
-  removeLocalPreference("chatai-draft");
+  removeLocalPreference("cai-draft");
   resizeComposer();
   const pendingAttachments = attachments.value;
   attachments.value = [];
@@ -583,9 +583,9 @@ async function removeAttachment(file: AttachmentSummary) {
 }
 function exportConversation() {
   if (!chatStore.messages.length) return;
-  const title = chatStore.activeConversation?.title || "ChatAI 对话";
+  const title = chatStore.activeConversation?.title || "CAI 对话";
   const body = chatStore.messages.map((message) => {
-    const role = message.role === "user" ? "你" : "ChatAI";
+    const role = message.role === "user" ? "你" : "CAI";
     return `## ${role}\n\n${message.content}\n`;
   }).join("\n");
   const blob = new Blob([`# ${title}\n\n${body}`], { type: "text/markdown;charset=utf-8" });
@@ -798,7 +798,7 @@ async function confirmDelete() {
       </div>
       <div class="sidebar-header">
         <div class="brand-mark"><span class="brand-orbit" aria-hidden="true" /><Sparkles :size="20" /></div>
-        <div class="brand-copy"><h1>ChatAI</h1><p><span class="brand-live-dot" /> NEURAL WORKSPACE</p></div>
+        <div class="brand-copy"><h1>CAI</h1><p><span class="brand-live-dot" /> NEURAL WORKSPACE</p></div>
         <button class="mobile-close icon-button" type="button" aria-label="关闭侧栏" @click="isSidebarOpen = false"><X :size="20" /></button>
       </div>
       <button class="new-chat-button" type="button" @click="startNewConversation"><span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span><kbd>⌘ K</kbd></button>
@@ -906,7 +906,7 @@ async function confirmDelete() {
         <article v-for="message in visibleMessages" :key="chatStore.messageRenderKey(message)" class="message-row" :class="message.role">
           <div v-if="message.role !== 'user'" class="message-avatar"><Bot :size="17" /></div>
           <div class="message-content">
-            <div class="message-label">{{ message.role === 'user' ? '你' : 'ChatAI' }}</div>
+            <div class="message-label">{{ message.role === 'user' ? '你' : 'CAI' }}</div>
             <div class="message-bubble" :class="{ 'is-streaming': isActiveStreamingMessage(message) }">
               <div v-if="message.attachments.length" class="message-attachments"><span v-for="file in message.attachments" :key="file.id"><Paperclip :size="12" />{{ file.name }}</span></div>
               <details v-if="message.role !== 'user' && message.reasoningContent" class="reasoning-block" :open="isReasoningOpen(message)">
@@ -944,7 +944,7 @@ async function confirmDelete() {
     <Transition name="drawer">
       <div v-if="isSettingsOpen" class="settings-backdrop" @click.self="isSettingsOpen = false">
         <aside ref="settingsDialog" class="settings-drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-          <div class="settings-header"><div><p>个人偏好</p><h3 id="settings-title">让 ChatAI 更像你的空间</h3></div><button class="icon-button" type="button" aria-label="关闭设置" @click="isSettingsOpen = false"><X :size="20" /></button></div>
+          <div class="settings-header"><div><p>个人偏好</p><h3 id="settings-title">让 CAI 更像你的空间</h3></div><button class="icon-button" type="button" aria-label="关闭设置" @click="isSettingsOpen = false"><X :size="20" /></button></div>
           <div class="setting-group preset-setting">
             <div class="setting-label"><Sparkles :size="17" /> 视觉方案 <small>{{ customVisualPresets.length }}/{{ MAX_CUSTOM_VISUAL_PRESETS }}</small></div>
             <div class="preset-list" role="list" aria-label="视觉方案">

@@ -1,13 +1,13 @@
-import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary } from "@chatai/shared";
+import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { deleteConversation, fetchAiModels, fetchConversations, fetchMessages, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
 
 const pendingConversationId = "pending";
-const modelSelectionStorageKey = "chatai-model-selection";
-const temperatureStorageKey = "chatai-temperature";
-const maxTokensStorageKey = "chatai-max-tokens";
+const modelSelectionStorageKey = "cai-model-selection";
+const temperatureStorageKey = "cai-temperature";
+const maxTokensStorageKey = "cai-max-tokens";
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
