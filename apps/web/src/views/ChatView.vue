@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@chatai/shared";
+import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@chatai/shared";
 import {
   Archive, ArrowDown, Bot, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
@@ -26,7 +26,7 @@ import {
 } from "../utils/visualPresets";
 import {
   createGroup, createPrompt, deleteAttachment, deleteGroup, deletePrompt, fetchGroups, fetchPrompts,
-  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, hasAuthToken, type AuthUser
+  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, hasAuthToken, testAiConnection, type AuthUser
 } from "../services/api";
 
 const themeOptions = ["light", "dark", "system"] as const;
@@ -106,6 +106,8 @@ const modelPicker = ref<HTMLElement | null>(null);
 const modelPickerTrigger = ref<HTMLButtonElement | null>(null);
 const modelMenu = ref<HTMLElement | null>(null);
 const isModelMenuOpen = ref(false);
+const isTestingModel = ref(false);
+const modelTestResult = ref<AiConnectionTestResult | null>(null);
 const presetNameInput = ref<HTMLInputElement | null>(null);
 const isSidebarOpen = ref(false);
 const isSettingsOpen = ref(false);
@@ -257,6 +259,9 @@ watch(() => chatStore.isStreaming, (streaming) => {
 });
 watch(() => chatStore.activeConversationId, () => {
   isModelMenuOpen.value = false;
+});
+watch(() => [chatStore.selectedAiProvider, chatStore.selectedAiModel], () => {
+  modelTestResult.value = null;
 });
 
 function matchesCurrentVisualPreset(preset: Readonly<VisualPreset>) {
@@ -463,6 +468,42 @@ function chooseModel(item: AiModelOption) {
   isModelMenuOpen.value = false;
   modelPickerTrigger.value?.focus();
   void chatStore.selectAiModel(item.provider, item.model);
+}
+
+function modelDisplayName(provider: string | null, model: string | null) {
+  if (!provider || !model) return "";
+  const option = chatStore.aiModels.find(
+    (item) => item.provider === provider && item.model === model
+  );
+  return option ? `${option.providerLabel} · ${option.label}` : `${provider} · ${model}`;
+}
+
+function formatTokenCount(value: number | null) {
+  return value ? value.toLocaleString("zh-CN") : "";
+}
+
+function isReasoningOpen(message: ChatMessage) {
+  return chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content;
+}
+
+async function testCurrentModel() {
+  if (isTestingModel.value || !chatStore.selectedAiProvider || !chatStore.selectedAiModel) return;
+  isTestingModel.value = true;
+  modelTestResult.value = null;
+  try {
+    modelTestResult.value = await testAiConnection(
+      chatStore.selectedAiProvider,
+      chatStore.selectedAiModel
+    );
+  } catch (error) {
+    modelTestResult.value = {
+      ok: false,
+      latencyMs: 0,
+      message: error instanceof Error ? error.message : "连接测试失败。"
+    };
+  } finally {
+    isTestingModel.value = false;
+  }
 }
 
 function closeModelMenu(restoreFocus = false) {
@@ -807,7 +848,7 @@ async function confirmDelete() {
         <button class="menu-button icon-button" type="button" aria-label="打开会话列表" @click="isSidebarOpen = true"><Menu :size="21" /></button>
         <div class="header-copy"><p class="eyebrow">AI 智能助手</p><h2>{{ chatStore.activeConversation?.title ?? "新对话" }}</h2></div>
         <div v-if="chatStore.aiModels.length" ref="modelPicker" class="model-picker-wrap">
-          <button ref="modelPickerTrigger" class="model-picker" :class="{ open: isModelMenuOpen }" type="button" :disabled="chatStore.isStreaming" :aria-expanded="isModelMenuOpen" aria-haspopup="listbox" :aria-label="`当前模型：${selectedProviderLabel} ${selectedModelLabel}`" title="切换当前对话使用的模型" @click.stop="toggleModelMenu">
+          <button ref="modelPickerTrigger" class="model-picker" :class="{ open: isModelMenuOpen }" type="button" :disabled="chatStore.isStreaming" :aria-expanded="isModelMenuOpen" aria-haspopup="dialog" :aria-label="`当前模型：${selectedProviderLabel} ${selectedModelLabel}`" title="切换当前对话使用的模型" @click.stop="toggleModelMenu">
             <span class="model-provider-mark" :data-provider="chatStore.selectedAiProvider" aria-hidden="true">{{ selectedProviderMark }}</span>
             <span class="model-picker-copy" aria-hidden="true">
               <small>{{ selectedProviderLabel }}</small>
@@ -816,8 +857,9 @@ async function confirmDelete() {
             <ChevronDown class="model-picker-chevron" :size="14" aria-hidden="true" />
           </button>
           <Transition name="model-menu">
-            <div v-if="isModelMenuOpen" ref="modelMenu" class="model-menu" role="listbox" aria-label="选择模型">
+            <div v-if="isModelMenuOpen" ref="modelMenu" class="model-menu" role="dialog" aria-label="模型设置">
               <div class="model-menu-head"><span>选择模型</span><small>{{ chatStore.aiModels.length }} 个可用</small></div>
+              <div class="model-menu-list" role="listbox" aria-label="选择模型">
               <div v-for="group in aiModelGroups" :key="group.provider" class="model-menu-group" role="group" :aria-label="group.providerLabel">
                 <div class="model-menu-group-head"><span class="model-menu-provider-mark" :data-provider="group.provider" aria-hidden="true">{{ providerMarks[group.provider] ?? "AI" }}</span><span>{{ group.providerLabel }}</span><small>{{ group.models.length }}</small></div>
                 <button v-for="item in group.models" :key="`${item.provider}::${item.model}`" class="model-option" :class="{ 'is-active': isActiveModel(item) }" type="button" role="option" :aria-selected="isActiveModel(item)" @click="chooseModel(item)">
@@ -825,6 +867,24 @@ async function confirmDelete() {
                   <span class="model-option-tags"><em v-if="item.isDefault">默认</em><Check v-if="isActiveModel(item)" :size="15" /></span>
                 </button>
               </div>
+              </div>
+              <details class="model-menu-params">
+                <summary><Settings2 :size="13" /><span>参数与连接测试</span></summary>
+                <div class="model-param-row">
+                  <label for="model-temperature">温度 <output>{{ Number(chatStore.temperature).toFixed(1) }}</output></label>
+                  <input id="model-temperature" v-model.number="chatStore.temperature" type="range" min="0" max="2" step="0.1" />
+                </div>
+                <div class="model-param-row">
+                  <label for="model-max-tokens">最大输出 <small>0 为默认</small></label>
+                  <input id="model-max-tokens" v-model.number="chatStore.maxTokens" type="number" min="0" max="100000" step="256" />
+                </div>
+                <button class="model-test-button" type="button" :disabled="isTestingModel" @click="testCurrentModel">
+                  <LoaderCircle v-if="isTestingModel" class="spin" :size="13" />
+                  <RefreshCw v-else :size="13" />
+                  <span>{{ isTestingModel ? "正在测试" : "测试当前模型连接" }}</span>
+                </button>
+                <p v-if="modelTestResult" class="model-test-result" :class="{ error: !modelTestResult.ok }">{{ modelTestResult.message }}<span v-if="modelTestResult.ok"> · {{ modelTestResult.latencyMs }}ms</span></p>
+              </details>
             </div>
           </Transition>
         </div>
@@ -849,13 +909,17 @@ async function confirmDelete() {
             <div class="message-label">{{ message.role === 'user' ? '你' : 'ChatAI' }}</div>
             <div class="message-bubble" :class="{ 'is-streaming': isActiveStreamingMessage(message) }">
               <div v-if="message.attachments.length" class="message-attachments"><span v-for="file in message.attachments" :key="file.id"><Paperclip :size="12" />{{ file.name }}</span></div>
+              <details v-if="message.role !== 'user' && message.reasoningContent" class="reasoning-block" :open="isReasoningOpen(message)">
+                <summary><LoaderCircle v-if="chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content" class="spin" :size="13" /><Sparkles v-else :size="13" /><span>{{ chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content ? "正在推理…" : "思考过程" }}</span><ChevronDown class="reasoning-chevron" :size="13" /></summary>
+                <div class="reasoning-text">{{ message.reasoningContent }}</div>
+              </details>
               <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
               <p v-else-if="message.content">{{ message.content }}</p>
               <Transition name="streaming-indicator">
                 <div v-if="isActiveStreamingMessage(message)" class="typing-indicator streaming-continuation" role="status" aria-label="正在生成"><span /><span /><span /></div>
               </Transition>
             </div>
-            <div class="message-meta"><time :datetime="message.createdAt">{{ formatMessageTime(message.createdAt) }}</time><span v-if="messageVariants(message).length > 1" class="branch-switch"><button type="button" :disabled="variantPosition(message) <= 0" title="上一个分支" @click="switchVariant(message, -1)"><ChevronLeft :size="13" /></button>{{ variantPosition(message) + 1 }}/{{ messageVariants(message).length }}<button type="button" :disabled="variantPosition(message) >= messageVariants(message).length - 1" title="下一个分支" @click="switchVariant(message, 1)"><ChevronRight :size="13" /></button></span><button type="button" :title="copiedMessageId === message.id ? '已复制' : '复制消息'" @click="copyMessage(message.id, message.content)"><Check v-if="copiedMessageId === message.id" :size="14" /><Copy v-else :size="14" /></button><button v-if="message.role === 'user'" type="button" title="编辑并创建分支" @click="editMessage(message)">编辑</button><button v-if="message.role === 'user'" type="button" title="重新生成回答" @click="resendMessage(message)"><RefreshCw :size="13" /></button></div>
+            <div class="message-meta"><time :datetime="message.createdAt">{{ formatMessageTime(message.createdAt) }}</time><span v-if="message.role === 'assistant' && message.aiModel" class="message-model" :title="`${message.aiProvider || ''} / ${message.aiModel}`">{{ modelDisplayName(message.aiProvider, message.aiModel) }}</span><span v-if="message.role === 'assistant' && message.totalTokens" class="message-tokens" :title="`输入 ${message.promptTokens ?? '-'} · 输出 ${message.completionTokens ?? '-'}`">{{ formatTokenCount(message.totalTokens) }} tokens</span><span v-if="messageVariants(message).length > 1" class="branch-switch"><button type="button" :disabled="variantPosition(message) <= 0" title="上一个分支" @click="switchVariant(message, -1)"><ChevronLeft :size="13" /></button>{{ variantPosition(message) + 1 }}/{{ messageVariants(message).length }}<button type="button" :disabled="variantPosition(message) >= messageVariants(message).length - 1" title="下一个分支" @click="switchVariant(message, 1)"><ChevronRight :size="13" /></button></span><button type="button" :title="copiedMessageId === message.id ? '已复制' : '复制消息'" @click="copyMessage(message.id, message.content)"><Check v-if="copiedMessageId === message.id" :size="14" /><Copy v-else :size="14" /></button><button v-if="message.role === 'user'" type="button" title="编辑并创建分支" @click="editMessage(message)">编辑</button><button v-if="message.role === 'user'" type="button" title="重新生成回答" @click="resendMessage(message)"><RefreshCw :size="13" /></button></div>
           </div>
         </article>
         </TransitionGroup>

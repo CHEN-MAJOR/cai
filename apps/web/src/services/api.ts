@@ -1,5 +1,5 @@
 import type {
-  AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
+  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
   ConversationGroup, ConversationSummary, PromptTemplate
 } from "@chatai/shared";
 import { createBrowserId } from "../utils/id";
@@ -75,6 +75,13 @@ export async function fetchConversations() {
 export async function fetchAiModels() {
   const response = await apiFetch("/api/ai/models");
   return (await response.json()) as AiModelCatalog;
+}
+export async function testAiConnection(provider: string, model: string) {
+  const response = await apiFetch("/api/ai/test", {
+    method: "POST",
+    body: JSON.stringify({ provider, model })
+  });
+  return (await response.json()) as AiConnectionTestResult;
 }
 export async function fetchMessages(conversationId: string) {
   const response = await apiFetch(`/api/conversations/${conversationId}/messages`);

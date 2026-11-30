@@ -130,3 +130,11 @@ AI_MODELS="model-a,model-b"
 ```
 
 Gemini 需要使用 OpenAI 兼容端点 `https://generativelanguage.googleapis.com/v1beta/openai`。更多说明见 `docs/model-setup.md` 和 `apps/api/.env.example`。
+
+### 模型能力
+
+- 推理模型（例如 `deepseek-reasoner`）的思考过程会以可折叠的“思考过程”展示，并随消息保存
+- 每条助手消息记录实际使用的模型，切换模型后历史消息仍能看出由哪个模型生成
+- 支持展示模型返回的输入、输出和总 Token 用量
+- 模型下拉菜单中可以调整温度、最大输出长度，并测试当前模型连接
+- Token 用量依赖供应商返回；不支持用量字段的兼容服务不会显示统计

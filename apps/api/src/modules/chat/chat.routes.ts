@@ -5,7 +5,7 @@ import { z } from "zod";
 import { allowedOrigins, env } from "../../config/env.js";
 import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
-import { type AiChatMessage, streamAiResponse } from "../ai/ai.service.js";
+import { type AiChatMessage, type AiUsage, streamAiResponse } from "../ai/ai.service.js";
 import { AiSelectionError, resolveAiSelection, type AiModelConfig } from "../ai/providers.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
@@ -29,7 +29,9 @@ const chatStreamRequestSchema = z.object({
   replaceFromMessageId: z.string().min(1).max(191).optional(),
   regenerateFromMessageId: z.string().min(1).max(191).optional(),
   provider: z.string().min(1).max(40).optional(),
-  model: z.string().min(1).max(120).optional()
+  model: z.string().min(1).max(120).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  maxTokens: z.number().int().min(1).max(100_000).optional()
 });
 
 export async function chatRoutes(app: FastifyInstance) {
@@ -170,14 +172,38 @@ export async function chatRoutes(app: FastifyInstance) {
       if (!parsed.data.regenerateFromMessageId) send({ type: "user_message", message: mapMessage(userMessage) });
       const context = await buildContext(conversation.id, userMessage.id);
       let assistantContent = "";
-      for await (const delta of streamAiResponse(context, modelConfig, controller.signal)) {
-        assistantContent += delta;
-        send({ type: "message_delta", delta });
+      let reasoningContent = "";
+      let usage: AiUsage | null = null;
+      for await (const chunk of streamAiResponse(context, modelConfig, {
+        temperature: parsed.data.temperature,
+        maxTokens: parsed.data.maxTokens
+      }, controller.signal)) {
+        if (chunk.type === "content") {
+          assistantContent += chunk.delta;
+          send({ type: "message_delta", delta: chunk.delta });
+        } else if (chunk.type === "reasoning") {
+          reasoningContent += chunk.delta;
+          send({ type: "reasoning_delta", delta: chunk.delta });
+        } else if (chunk.type === "usage") {
+          usage = chunk.usage;
+        }
       }
       if (!assistantContent.trim()) throw new Error("AI provider returned an empty response");
       const variantIndex = await prisma.message.count({ where: { parentMessageId: userMessage.id, role: "ASSISTANT" } });
       const assistantMessage = await prisma.message.create({
-        data: { conversationId: conversation.id, role: "ASSISTANT", content: assistantContent, parentMessageId: userMessage.id, variantIndex },
+        data: {
+          conversationId: conversation.id,
+          role: "ASSISTANT",
+          content: assistantContent,
+          reasoningContent: reasoningContent || null,
+          aiProvider: modelConfig.provider,
+          aiModel: modelConfig.model,
+          promptTokens: usage?.promptTokens ?? null,
+          completionTokens: usage?.completionTokens ?? null,
+          totalTokens: usage?.totalTokens ?? null,
+          parentMessageId: userMessage.id,
+          variantIndex
+        },
         include: { attachments: true }
       });
       await prisma.conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
@@ -284,6 +310,9 @@ function mapConversation(conversation: Conversation): ConversationSummary {
 function mapMessage(message: MessageWithAttachments): ChatMessage {
   return {
     id: message.id, conversationId: message.conversationId, role: mapRole(message.role), content: message.content,
+    reasoningContent: message.reasoningContent ?? "",
+    aiProvider: message.aiProvider, aiModel: message.aiModel,
+    promptTokens: message.promptTokens, completionTokens: message.completionTokens, totalTokens: message.totalTokens,
     parentMessageId: message.parentMessageId, variantIndex: message.variantIndex,
     attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, status: file.status as "PROCESSING" | "READY" | "FAILED", createdAt: file.createdAt.toISOString() })),
     createdAt: message.createdAt.toISOString()

@@ -44,10 +44,22 @@ export interface ChatMessage {
   conversationId: string;
   role: ChatRole;
   content: string;
+  reasoningContent: string;
+  aiProvider: string | null;
+  aiModel: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
   parentMessageId: string | null;
   variantIndex: number;
   attachments: AttachmentSummary[];
   createdAt: string;
+}
+
+export interface AiConnectionTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
 }
 
 export interface ConversationGroup {
@@ -77,11 +89,14 @@ export interface ChatStreamRequest {
   regenerateFromMessageId?: string;
   provider?: string;
   model?: string;
+  temperature?: number;
+  maxTokens?: number;
 }
 
 export type ChatStreamEvent =
   | { type: "conversation"; conversation: ConversationSummary }
   | { type: "user_message"; message: ChatMessage }
   | { type: "message_delta"; delta: string }
+  | { type: "reasoning_delta"; delta: string }
   | { type: "message_done"; message: ChatMessage }
   | { type: "error"; message: string };

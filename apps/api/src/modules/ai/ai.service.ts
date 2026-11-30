@@ -9,62 +9,176 @@ export interface AiChatMessage {
   content: string;
 }
 
+export interface AiUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+}
+
+export interface AiStreamOptions {
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export type AiStreamChunk =
+  | { type: "content"; delta: string }
+  | { type: "reasoning"; delta: string }
+  | { type: "usage"; usage: AiUsage };
+
+export interface AiConnectionTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+}
+
 let proxyDispatcher: ProxyAgent | undefined;
 
 export async function* streamAiResponse(
   messages: AiChatMessage[],
   modelConfig: AiModelConfig,
+  options: AiStreamOptions = {},
   signal?: AbortSignal
-): AsyncGenerator<string> {
+): AsyncGenerator<AiStreamChunk> {
   if (modelConfig.kind === "mock") {
     yield* streamMockResponse(messages, signal);
     return;
   }
 
-  yield* streamOpenAiCompatibleResponse(messages, modelConfig, signal);
+  yield* streamOpenAiCompatibleResponse(messages, modelConfig, options, signal);
+}
+
+export async function testAiConnection(
+  modelConfig: AiModelConfig
+): Promise<AiConnectionTestResult> {
+  if (modelConfig.kind === "mock") {
+    return { ok: true, latencyMs: 0, message: "本地模拟模型可用" };
+  }
+
+  const startedAt = Date.now();
+
+  try {
+    const response = await fetch(
+      `${trimTrailingSlash(modelConfig.baseUrl)}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${modelConfig.apiKey}`
+        },
+        body: JSON.stringify({
+          model: modelConfig.model,
+          messages: [{ role: "user", content: "ping" }],
+          max_tokens: 16,
+          stream: false
+        }),
+        dispatcher: getProxyDispatcher(),
+        signal: AbortSignal.timeout(
+          Math.min(env.AI_REQUEST_TIMEOUT_MS, 20_000)
+        )
+      } as RequestInit & { dispatcher?: ProxyAgent }
+    );
+    const latencyMs = Date.now() - startedAt;
+
+    if (!response.ok) {
+      const body = await response.text();
+      return {
+        ok: false,
+        latencyMs,
+        message: `${modelConfig.providerLabel} 返回 ${response.status}：${truncate(body, 240)}`
+      };
+    }
+
+    await response.body?.cancel();
+    return {
+      ok: true,
+      latencyMs,
+      message: `${modelConfig.providerLabel} 连接正常`
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      message: error instanceof Error ? error.message : "连接失败"
+    };
+  }
 }
 
 async function* streamMockResponse(
   messages: AiChatMessage[],
   signal?: AbortSignal
-): AsyncGenerator<string> {
+): AsyncGenerator<AiStreamChunk> {
   const latestUserMessage =
     [...messages].reverse().find((message) => message.role === "user")
       ?.content ?? "";
+  const reasoning =
+    "这是本地 mock 模型的思考过程：先理解用户问题，再整理一段清晰、直接的回答。";
   const text = `已收到你的问题：${latestUserMessage}\n\n这是本地 mock 模型返回的流式内容。`;
-  const chunks = text.match(/[\s\S]{1,6}/g) ?? [];
 
-  for (const chunk of chunks) {
+  for (const chunk of splitChunks(reasoning)) {
+    signal?.throwIfAborted();
+    await delay(18);
+    yield { type: "reasoning", delta: chunk };
+  }
+
+  for (const chunk of splitChunks(text)) {
     signal?.throwIfAborted();
     await delay(28);
-    yield chunk;
+    yield { type: "content", delta: chunk };
   }
+
+  const promptChars = messages.reduce(
+    (total, message) => total + message.content.length,
+    0
+  );
+  const promptTokens = Math.max(1, Math.ceil(promptChars / 4));
+  const completionTokens = Math.max(1, Math.ceil(text.length / 4));
+  yield {
+    type: "usage",
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens: promptTokens + completionTokens
+    }
+  };
 }
 
 async function* streamOpenAiCompatibleResponse(
   messages: AiChatMessage[],
   modelConfig: AiModelConfig,
+  options: AiStreamOptions,
   signal?: AbortSignal
-): AsyncGenerator<string> {
+): AsyncGenerator<AiStreamChunk> {
   const url = `${trimTrailingSlash(modelConfig.baseUrl)}/chat/completions`;
-  const response = await fetchWithRetry(
-    url,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${modelConfig.apiKey}`
+  const request = (includeUsage: boolean) =>
+    fetchWithRetry(
+      url,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${modelConfig.apiKey}`
+        },
+        body: JSON.stringify(
+          buildRequestBody(messages, modelConfig, options, includeUsage)
+        ),
+        dispatcher: getProxyDispatcher()
       },
-      body: JSON.stringify({
-        model: modelConfig.model,
-        messages,
-        stream: true,
-        ...(modelConfig.model.includes("reasoner") ? {} : { temperature: 0.7 })
-      }),
-      dispatcher: getProxyDispatcher()
-    },
-    signal
-  );
+      signal
+    );
+
+  let response = await request(true);
+
+  // 部分兼容服务不认识 stream_options，遇到 400/422 时回退到普通流式请求。
+  if (!response.ok && (response.status === 400 || response.status === 422)) {
+    const errorText = await response.text();
+    if (/stream_options|include_usage/i.test(errorText)) {
+      response = await request(false);
+    } else {
+      throw new Error(
+        `${modelConfig.providerLabel} 请求失败：${response.status} ${truncate(errorText, 500)}`
+      );
+    }
+  }
 
   if (!response.ok || !response.body) {
     const message = await response.text();
@@ -94,23 +208,58 @@ async function* streamOpenAiCompatibleResponse(
           return;
         }
 
-        const delta = readDelta(data);
-        if (delta) {
-          yield delta;
+        const chunk = readChunk(data);
+        if (chunk.reasoning) {
+          yield { type: "reasoning", delta: chunk.reasoning };
+        }
+        if (chunk.content) {
+          yield { type: "content", delta: chunk.content };
+        }
+        if (chunk.usage) {
+          yield { type: "usage", usage: chunk.usage };
         }
       }
     }
 
     const finalData = buffer.trim();
     if (finalData.startsWith("data:")) {
-      const delta = readDelta(finalData.slice(5).trim());
-      if (delta) {
-        yield delta;
+      const chunk = readChunk(finalData.slice(5).trim());
+      if (chunk.reasoning) {
+        yield { type: "reasoning", delta: chunk.reasoning };
+      }
+      if (chunk.content) {
+        yield { type: "content", delta: chunk.content };
+      }
+      if (chunk.usage) {
+        yield { type: "usage", usage: chunk.usage };
       }
     }
   } finally {
     reader.releaseLock();
   }
+}
+
+function buildRequestBody(
+  messages: AiChatMessage[],
+  modelConfig: AiModelConfig,
+  options: AiStreamOptions,
+  includeUsage: boolean
+) {
+  const isReasoningModel = modelConfig.model.includes("reasoner");
+  const temperature = options.temperature ?? 0.7;
+  const maxTokens =
+    options.maxTokens && options.maxTokens > 0
+      ? Math.min(Math.round(options.maxTokens), 100_000)
+      : undefined;
+
+  return {
+    model: modelConfig.model,
+    messages,
+    stream: true,
+    ...(isReasoningModel ? {} : { temperature }),
+    ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    ...(includeUsage ? { stream_options: { include_usage: true } } : {})
+  };
 }
 
 function parseSseBuffer(buffer: string) {
@@ -138,26 +287,84 @@ function parseSseBuffer(buffer: string) {
   return { events, remainder };
 }
 
-function readDelta(data: string) {
+function readChunk(data: string) {
   try {
     const payload = JSON.parse(data) as {
       choices?: Array<{
         delta?: {
           content?: string | Array<string | { text?: string }>;
+          reasoning_content?: string;
+          reasoning?: string;
         };
       }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+        promptTokens?: number;
+        completionTokens?: number;
+        totalTokens?: number;
+      } | null;
     };
-    const content = payload.choices?.[0]?.delta?.content;
-    if (typeof content === "string") return content;
-    if (Array.isArray(content)) {
-      return content
-        .map((part) => (typeof part === "string" ? part : part?.text ?? ""))
-        .join("");
-    }
-    return "";
+    const delta = payload.choices?.[0]?.delta;
+    return {
+      content: readContent(delta?.content),
+      reasoning: delta?.reasoning_content ?? delta?.reasoning ?? "",
+      usage: readUsage(payload.usage)
+    };
   } catch {
-    return "";
+    return { content: "", reasoning: "", usage: undefined };
   }
+}
+
+function readContent(
+  content: string | Array<string | { text?: string }> | undefined
+) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part === "string" ? part : part?.text ?? ""))
+      .join("");
+  }
+  return "";
+}
+
+function readUsage(
+  usage:
+    | {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+        promptTokens?: number;
+        completionTokens?: number;
+        totalTokens?: number;
+      }
+    | null
+    | undefined
+): AiUsage | undefined {
+  if (!usage) return undefined;
+
+  const promptTokens = toTokenNumber(usage.prompt_tokens ?? usage.promptTokens);
+  const completionTokens = toTokenNumber(
+    usage.completion_tokens ?? usage.completionTokens
+  );
+  const totalTokens =
+    toTokenNumber(usage.total_tokens ?? usage.totalTokens) ??
+    (promptTokens != null || completionTokens != null
+      ? (promptTokens ?? 0) + (completionTokens ?? 0)
+      : null);
+
+  if (promptTokens == null && completionTokens == null && totalTokens == null) {
+    return undefined;
+  }
+
+  return { promptTokens, completionTokens, totalTokens };
+}
+
+function toTokenNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.round(value))
+    : null;
 }
 
 async function fetchWithRetry(
@@ -228,6 +435,10 @@ function trimTrailingSlash(value: string) {
 
 function truncate(value: string, maxLength: number) {
   return value.length > maxLength ? `${value.slice(0, maxLength)}...` : value;
+}
+
+function splitChunks(value: string) {
+  return value.match(/[\s\S]{1,6}/g) ?? [];
 }
 
 function delay(ms: number) {

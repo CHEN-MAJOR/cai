@@ -31,6 +31,10 @@ Stores each chat message.
 - `conversationId`
 - `role`: `SYSTEM`, `USER`, or `ASSISTANT`
 - `content`
+- `reasoningContent`: 推理模型的思考过程
+- `aiProvider` / `aiModel`: 生成该条助手消息时使用的模型
+- `promptTokens` / `completionTokens` / `totalTokens`: 模型返回的 Token 用量
+- `parentMessageId` / `variantIndex`: 消息分支
 - `createdAt`
 
 ## Migration

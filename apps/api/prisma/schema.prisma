@@ -67,6 +67,12 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   role           MessageRole
   content        String       @db.Text
+  reasoningContent String?    @db.LongText
+  aiProvider     String?      @db.VarChar(40)
+  aiModel        String?      @db.VarChar(120)
+  promptTokens   Int?
+  completionTokens Int?
+  totalTokens    Int?
   parentMessageId String?
   variantIndex   Int          @default(0)
   parentMessage  Message?     @relation("MessageVariants", fields: [parentMessageId], references: [id], onDelete: SetNull)

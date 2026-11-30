@@ -137,3 +137,38 @@ curl -N -H "Content-Type: application/json" -X POST \
 - 返回 404：Base URL 或模型名不正确。
 - 连接超时：检查代理端口，或先用 `curl` 直接访问对应 Base URL。
 - 页面没有模型选择器：没有任何真实供应商配置成功，或 `/api/ai/models` 请求失败。
+
+## 模型能力
+
+### 推理过程
+
+DeepSeek Reasoner 等返回 `reasoning_content` 的模型，会把思考过程保存在消息中，并在回答上方显示可折叠的“思考过程”。
+
+### Token 用量
+
+后端会请求供应商返回 usage，并保存：
+
+- `promptTokens`
+- `completionTokens`
+- `totalTokens`
+
+是否返回取决于供应商和模型。未返回时页面不会显示 Token 统计。
+
+### 模型参数
+
+模型下拉菜单底部可以调整：
+
+- 温度：0 - 2
+- 最大输出：0 表示使用供应商默认值
+
+参数保存在浏览器本地，并随下一次聊天请求发送。推理模型会忽略温度参数。
+
+### 连接测试
+
+模型下拉菜单提供“测试当前模型连接”，会使用当前供应商和模型发送一次最小请求，并显示延迟或错误信息。对应接口：
+
+```bash
+curl -X POST -H "Content-Type: application/json" \
+  -d '{"provider":"deepseek","model":"deepseek-chat"}' \
+  http://localhost:4000/api/ai/test
+```

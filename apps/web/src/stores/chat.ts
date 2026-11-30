@@ -1,11 +1,13 @@
 import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary } from "@chatai/shared";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { deleteConversation, fetchAiModels, fetchConversations, fetchMessages, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
 
 const pendingConversationId = "pending";
 const modelSelectionStorageKey = "chatai-model-selection";
+const temperatureStorageKey = "chatai-temperature";
+const maxTokensStorageKey = "chatai-max-tokens";
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
@@ -23,6 +25,8 @@ export const useChatStore = defineStore("chat", () => {
   const aiDefaultSelection = ref<AiModelSelection | null>(null);
   const selectedAiProvider = ref("");
   const selectedAiModel = ref("");
+  const temperature = ref(readStoredNumber(temperatureStorageKey, 0.7, 0, 2));
+  const maxTokens = ref(readStoredNumber(maxTokensStorageKey, 0, 0, 100_000));
   const isLoadingAiModels = ref(false);
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let streamController: AbortController | null = null;
@@ -199,7 +203,9 @@ export const useChatStore = defineStore("chat", () => {
         replaceFromMessageId: options.replaceFromMessageId,
         regenerateFromMessageId: options.regenerateFromMessageId,
         provider: selectedAiProvider.value || undefined,
-        model: selectedAiModel.value || undefined
+        model: selectedAiModel.value || undefined,
+        temperature: temperature.value,
+        maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
       }, (event) => {
         if (event.type === "conversation") {
           activeConversationId.value = event.conversation.id;
@@ -211,6 +217,8 @@ export const useChatStore = defineStore("chat", () => {
           patchMessage(localAssistantId, { parentMessageId: event.message.id });
           branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
           branchSelections.value[parentKey(event.message.id)] = localAssistantId;
+        } else if (event.type === "reasoning_delta") {
+          patchMessage(localAssistantId, (current) => ({ reasoningContent: (current.reasoningContent ?? "") + event.delta }));
         } else if (event.type === "message_delta") {
           patchMessage(localAssistantId, (current) => ({ content: current.content + event.delta }));
         } else if (event.type === "message_done") {
@@ -296,11 +304,22 @@ export const useChatStore = defineStore("chat", () => {
     errorTimer = setTimeout(clearError, 8000);
   }
 
+  watch(temperature, (value) => {
+    const normalized = clampNumber(value, 0, 2, 0.7);
+    if (normalized !== value) temperature.value = normalized;
+    writeStoredNumber(temperatureStorageKey, normalized);
+  });
+  watch(maxTokens, (value) => {
+    const normalized = clampInteger(value, 0, 100_000, 0);
+    if (normalized !== value) maxTokens.value = normalized;
+    writeStoredNumber(maxTokensStorageKey, normalized);
+  });
+
   return {
     activeConversation, activeConversationId, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
     errorMessage, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isReceiving, isStreaming, isServiceAvailable,
-    loadAiModels, loadConversations, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, sendMessage,
-    startNewConversation, stopStreaming, variantsFor
+    loadAiModels, loadConversations, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, sendMessage,
+    startNewConversation, stopStreaming, temperature, variantsFor
   };
 });
 
@@ -329,7 +348,22 @@ function buildActivePath(all: ChatMessage[], selections: Record<string, string>)
   return path;
 }
 function makeLocalMessage(role: "user" | "assistant", content: string, parentMessageId: string | null, attachments: AttachmentSummary[] = []): ChatMessage {
-  return { id: createBrowserId(), conversationId: pendingConversationId, role, content, parentMessageId, variantIndex: 0, attachments, createdAt: new Date().toISOString() };
+  return {
+    id: createBrowserId(),
+    conversationId: pendingConversationId,
+    role,
+    content,
+    reasoningContent: "",
+    aiProvider: null,
+    aiModel: null,
+    promptTokens: null,
+    completionTokens: null,
+    totalTokens: null,
+    parentMessageId,
+    variantIndex: 0,
+    attachments,
+    createdAt: new Date().toISOString()
+  };
 }
 function normalizeError(error: unknown) {
   if (typeof error === "string") return error;
@@ -356,4 +390,30 @@ function writeStoredModelSelection(selection: AiModelSelection) {
   } catch {
     // The current session still keeps the selection in memory.
   }
+}
+function readStoredNumber(key: string, fallback: number, min: number, max: number) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return clampNumber(Number(raw), min, max, fallback);
+  } catch {
+    return fallback;
+  }
+}
+function writeStoredNumber(key: string, value: number) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // The current session still keeps the value in memory.
+  }
+}
+function clampNumber(value: unknown, min: number, max: number, fallback: number) {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, number));
+}
+function clampInteger(value: unknown, min: number, max: number, fallback: number) {
+  return Math.round(clampNumber(value, min, max, fallback));
 }
