@@ -1,0 +1,68 @@
+groups:
+  - name: cai-api
+    rules:
+      - alert: CaiApiDown
+        expr: up{job="cai-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: CAI API 不可用
+          description: Prometheus 已连续 2 分钟无法抓取 CAI API。
+
+      - alert: CaiHigh5xxRate
+        expr: |
+          sum(rate(cai_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(cai_http_requests_total[5m])), 0.001)
+          > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: CAI API 5xx 比例过高
+          description: 最近 10 分钟 5xx 比例超过 5%。
+
+      - alert: CaiHighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(cai_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: CAI API P95 延迟过高
+          description: 最近 10 分钟 P95 请求延迟超过 2 秒。
+
+      - alert: CaiAiErrorRate
+        expr: |
+          sum(rate(cai_ai_requests_total{status="error"}[5m]))
+          /
+          clamp_min(sum(rate(cai_ai_requests_total[5m])), 0.001)
+          > 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: CAI 模型调用失败率过高
+          description: 最近 10 分钟模型调用失败率超过 10%。
+
+      - alert: CaiQuotaRejections
+        expr: increase(cai_quota_rejections_total[1h]) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: CAI 配额拒绝次数异常
+          description: 最近 1 小时配额拒绝超过 20 次，可能存在滥用或额度配置过低。
+
+      - alert: CaiDependencyDown
+        expr: cai_dependency_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: CAI 依赖不可用
+          description: 数据库或 Redis 健康检查失败。

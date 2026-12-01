@@ -12,7 +12,9 @@ import {
   isPrivateIp
 } from "../src/modules/web/web-search.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
+import { enqueueEmail } from "../src/lib/jobs.js";
 import { buildToolDefinitions, executeTool } from "../src/modules/tools/tools.js";
+import { isQuotaExceeded } from "../src/modules/usage/quota.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -48,9 +50,53 @@ test("health endpoints report service and database", async () => {
   assert.equal(health.statusCode, 200);
   assert.equal(health.json().service, "cai-api");
 
+  const live = await app.inject({ method: "GET", url: "/health/live" });
+  assert.equal(live.statusCode, 200);
+  assert.equal(live.json().ok, true);
+
+  const ready = await app.inject({ method: "GET", url: "/health/ready" });
+  assert.equal(ready.statusCode, 200);
+  assert.equal(ready.json().checks.database, "connected");
+  assert.equal(ready.json().checks.redis, "not_configured");
+
   const database = await app.inject({ method: "GET", url: "/health/db" });
   assert.equal(database.statusCode, 200);
   assert.equal(database.json().database, "connected");
+});
+
+test("request ids are propagated and metrics are exposed", async () => {
+  const requestId = "test-request-12345678";
+  const response = await app.inject({
+    method: "GET",
+    url: "/health",
+    headers: { "x-request-id": requestId }
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers["x-request-id"], requestId);
+
+  const metrics = await app.inject({ method: "GET", url: "/metrics" });
+  assert.equal(metrics.statusCode, 200);
+  assert.ok(String(metrics.headers["content-type"]).includes("text/plain"));
+  assert.ok(metrics.body.includes("cai_http_requests_total"));
+  assert.ok(metrics.body.includes("cai_http_request_duration_seconds"));
+  assert.ok(metrics.body.includes("cai_ai_requests_total"));
+});
+
+test("quota helper enforces weekly token limits", () => {
+  assert.equal(isQuotaExceeded(999, 1000), false);
+  assert.equal(isQuotaExceeded(1000, 1000), true);
+  assert.equal(isQuotaExceeded(1200, 1000), true);
+  assert.equal(isQuotaExceeded(1200, 0), false);
+});
+
+test("email jobs fall back to inline delivery without Redis", async () => {
+  const result = await enqueueEmail({
+    kind: "verify",
+    email: "queue-test@example.com",
+    name: null,
+    token: "x".repeat(32)
+  });
+  assert.equal(result, "inline");
 });
 
 test("model catalog exposes at least one usable model", async () => {

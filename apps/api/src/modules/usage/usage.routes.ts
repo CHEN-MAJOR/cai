@@ -1,6 +1,7 @@
 import type { UsageDay, UsageModelBreakdown, UsageSummary, UsageTotals } from "@cai/shared";
 import type { FastifyInstance } from "fastify";
 import { env } from "../../config/env.js";
+import { addDays, localDateKey, startOfWeek } from "../../lib/date.js";
 import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
 
@@ -204,25 +205,4 @@ function sumTokens(
   field: "promptTokens" | "completionTokens" | "totalTokens"
 ) {
   return messages.reduce((total, message) => total + (message[field] ?? 0), 0);
-}
-
-function startOfWeek(date: Date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
-  const day = result.getDay();
-  result.setDate(result.getDate() - (day === 0 ? 6 : day - 1));
-  return result;
-}
-
-function addDays(date: Date, days: number) {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-}
-
-function localDateKey(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }

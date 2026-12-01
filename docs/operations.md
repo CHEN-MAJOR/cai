@@ -20,7 +20,16 @@
 - 联网搜索：20 次/分钟
 - 网页读取：20 次/分钟
 
-健康检查接口不受限流影响。超过限制时返回 `429`。
+健康检查接口和 `/metrics` 不受限流影响。超过限制时返回 `429`。
+
+单机开发默认使用进程内存。生产环境配置 `REDIS_URL` 后，限流会切换到 Redis，多个 API 实例共享额度：
+
+```env
+REDIS_URL="redis://:password@redis:6379/0"
+REDIS_REQUIRED=true
+```
+
+Redis 不可用时默认失败开放（`skipOnError`），避免限流组件影响整个服务；生产编排会让 `/health/ready` 返回 `503`，便于负载均衡摘除实例。
 
 如果部署在 Nginx 或其他反向代理后面，需要在 Fastify 中开启 `trustProxy`，否则所有请求会被识别为代理的 IP。对应配置：
 
@@ -119,13 +128,51 @@ GET /api/usage
 - 每日用量
 - 模型分布
 
-可以在 `apps/api/.env` 设置每周 Token 软额度：
+可以在 `.env` 或 `.env.prod` 设置每个用户每周的 Token 硬额度：
 
 ```env
 WEEKLY_TOKEN_QUOTA=1000000
 ```
 
-`0` 表示不限制。设置为正数后，面板会显示已用百分比和剩余 Token。
+`0` 表示不限制。设置为正数后：
+
+- 面板会显示已用百分比和剩余 Token
+- 聊天入口会强制校验额度
+- 达到上限后返回 `429`
+- 拒绝次数计入 `cai_quota_rejections_total`
+
+## 可观测性
+
+生产环境提供：
+
+- `/metrics` Prometheus 指标
+- `X-Request-Id` 请求关联
+- 结构化 Fastify 日志
+- 可选 Sentry 异常上报
+- `deploy/monitoring/alerts.yml` 告警规则
+
+配置：
+
+```env
+SENTRY_DSN=""
+SENTRY_TRACES_SAMPLE_RATE=0.1
+METRICS_TOKEN=""
+APP_VERSION=""
+```
+
+`METRICS_TOKEN` 为空时 `/metrics` 不鉴权，但生产 Nginx 不会把该路径暴露到公网。需要额外保护时可设置 token。
+
+监控指标包括：
+
+- HTTP 请求量和延迟
+- 5xx 比例
+- 模型调用次数、失败率和延迟
+- 模型 Token 用量
+- 配额拒绝次数
+- 数据库 / Redis 依赖状态
+- Node.js 进程指标
+
+完整的生产部署、监控和回滚说明见 [deployment.md](deployment.md)。
 
 ## 数据库备份
 
@@ -153,6 +200,14 @@ backups/
 
 建议至少每天备份一次，并定期把备份复制到另一台机器或对象存储。
 
+生产环境使用：
+
+```powershell
+npm run db:backup:prod
+```
+
+它通过 Compose 容器备份数据库和 `cai_uploads` 卷，输出到 `backups/prod-YYYYMMDD-HHmmss/`。恢复步骤见 [deployment.md](deployment.md#恢复数据库)。
+
 ## 数据库恢复
 
 恢复会覆盖当前数据库，请先停止应用。
@@ -162,6 +217,14 @@ npm run db:restore -- -BackupDir backups/cai-20261201-120000
 ```
 
 确认时输入 `YES`。如果备份目录中存在 `uploads`，附件和知识库原始文件也会恢复。
+
+生产环境使用：
+
+```powershell
+npm run db:restore:prod -- -BackupDir backups/prod-20261201-120000
+```
+
+生产恢复会停止 API 和 worker，恢复数据库和上传文件卷后重新启动。
 
 ## 自动化测试
 

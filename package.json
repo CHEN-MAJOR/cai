@@ -10,12 +10,22 @@
     "dev": "npm run build -w @cai/shared && concurrently -n api,web -c green,cyan \"npm run dev -w @cai/api\" \"npm run dev -w @cai/web\"",
     "dev:api": "npm run dev -w @cai/api",
     "dev:web": "npm run dev -w @cai/web",
+    "dev:worker": "npm run dev:worker -w @cai/api",
     "build": "npm run build -w @cai/shared && npm run build -w @cai/api && npm run build -w @cai/web",
     "test": "npm run test -w @cai/api && npm run test -w @cai/web",
     "prisma:generate": "npm run prisma:generate -w @cai/api",
     "prisma:migrate": "npm run prisma:migrate -w @cai/api",
     "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/backup-db.ps1",
-    "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-db.ps1"
+    "db:backup:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/backup-prod.ps1",
+    "db:restore:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-prod.ps1",
+    "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-db.ps1",
+    "deploy:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1",
+    "rollback:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/rollback.ps1",
+    "cert:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/generate-dev-cert.ps1"
+  },
+  "engines": {
+    "node": ">=20.19.0",
+    "npm": ">=10"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",

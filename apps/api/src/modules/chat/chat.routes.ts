@@ -4,10 +4,13 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { allowedOrigins, env } from "../../config/env.js";
 import { resolveUser } from "../../lib/identity.js";
+import { recordAiUsage } from "../../lib/metrics.js";
+import { captureException } from "../../lib/monitoring.js";
 import { prisma } from "../../lib/prisma.js";
 import { type AiChatMessage, type AiUsage, streamAiResponse } from "../ai/ai.service.js";
 import { AiSelectionError, resolveAiSelection, type AiModelConfig } from "../ai/providers.js";
 import { retrieveKnowledge } from "../knowledge/retrieval.js";
+import { assertWeeklyTokenQuota } from "../usage/quota.js";
 import { gatherWebSources, type WebSource } from "../web/web-search.js";
 import { streamChatWithTools } from "../tools/tool-loop.js";
 import { buildToolDefinitions, executeTool, type ToolContext } from "../tools/tools.js";
@@ -133,6 +136,8 @@ export async function chatRoutes(app: FastifyInstance) {
     const parsed = chatStreamRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
 
+    await assertWeeklyTokenQuota(user.id);
+
     const conversation = await getOrCreateConversation(user.id, parsed.data.conversationId, parsed.data.message);
     if (!conversation) return reply.code(404).send({ error: "会话不存在。" });
 
@@ -197,6 +202,7 @@ export async function chatRoutes(app: FastifyInstance) {
     heartbeat.unref();
     const send = (event: ChatStreamEvent) => { if (!isClosed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`); };
 
+    const aiStartedAt = Date.now();
     try {
       send({ type: "conversation", conversation: mapConversation(activeConversation) });
       const userMessage = await resolveUserMessage(request, user.id, conversation.id, parsed.data);
@@ -245,6 +251,7 @@ export async function chatRoutes(app: FastifyInstance) {
         };
       }
 
+      const aiStartedAt = Date.now();
       let assistantContent = "";
       let reasoningContent = "";
       let usage: AiUsage | null = null;
@@ -348,9 +355,30 @@ export async function chatRoutes(app: FastifyInstance) {
         include: { attachments: true }
       });
       await prisma.conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
+      recordAiUsage({
+        provider: modelConfig.provider,
+        model: modelConfig.model,
+        status: "success",
+        durationMs: Date.now() - aiStartedAt,
+        promptTokens: usage?.promptTokens,
+        completionTokens: usage?.completionTokens,
+        totalTokens: usage?.totalTokens
+      });
       send({ type: "message_done", message: mapMessage(assistantMessage) });
     } catch (error) {
       request.log.error(error);
+      captureException(error, {
+        requestId: request.id,
+        route: "/api/chat/stream",
+        provider: modelConfig.provider,
+        model: modelConfig.model
+      });
+      recordAiUsage({
+        provider: modelConfig.provider,
+        model: modelConfig.model,
+        status: "error",
+        durationMs: Date.now() - aiStartedAt
+      });
       send({ type: "error", message: "聊天服务暂时不可用，请稍后重试。" });
     } finally {
       clearInterval(heartbeat);

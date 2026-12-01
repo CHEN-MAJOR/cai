@@ -29,9 +29,11 @@ cai/
 ├─ apps/web          Vue 3 + Vite 前端
 ├─ packages/shared   前后端共享 TypeScript 类型
 ├─ docs              项目文档
-├─ tools             备份、恢复和调试脚本
+├─ deploy            Nginx、监控和证书目录
+├─ tools             部署、回滚、备份和恢复脚本
 ├─ .github/workflows CI
-├─ docker-compose.yml
+├─ docker-compose.yml      开发用 MySQL
+├─ docker-compose.prod.yml 生产编排
 └─ package.json
 ```
 
@@ -39,6 +41,8 @@ cai/
 
 - Web：Vue 3、Vite、Pinia、Vue Router、marked、highlight.js、DOMPurify
 - API：Fastify、TypeScript、Zod、Prisma、MySQL、SSE
+- 生产：Docker Compose、Nginx、HTTPS、Redis、BullMQ
+- 监控：Prometheus、Sentry、结构化日志、请求 ID
 - 测试：Node.js Test Runner + tsx
 - CI：GitHub Actions
 - AI：OpenAI 兼容协议，默认 mock 流式回答
@@ -104,6 +108,55 @@ http://<本机局域网IP>:5173
 ```
 
 浏览器会自动使用当前页面主机名访问 4000 端口的 API，不需要额外配置。如果被防火墙拦截，请允许 5173 和 4000 端口。
+
+## 生产部署
+
+生产环境使用独立的 Compose 编排：
+
+```text
+Nginx/HTTPS → API → MySQL
+                  → Redis → worker
+                  → Prometheus
+```
+
+首次部署：
+
+```powershell
+copy .env.prod.example .env.prod
+npm run cert:dev          # 本地测试证书；生产请使用正式证书
+npm run deploy:prod
+```
+
+发布与回滚：
+
+```powershell
+npm run deploy:prod
+npm run rollback:prod
+```
+
+健康检查：
+
+- `GET /health/live`
+- `GET /health/ready`
+- `GET /health/db`
+- `/healthz`（Nginx）
+
+监控：
+
+- Prometheus：`http://127.0.0.1:9090`
+- 指标：`/metrics`
+- 可选 Sentry 异常上报
+- 告警规则：`deploy/monitoring/alerts.yml`
+
+生产环境内置：
+
+- Redis 分布式限流
+- BullMQ 邮件队列和独立 worker
+- 强制 Token 配额
+- 请求 ID 和结构化日志
+- 数据库和上传文件备份脚本
+
+完整步骤见 [docs/deployment.md](docs/deployment.md)。
 
 ## 模型配置
 
@@ -252,13 +305,13 @@ Agent 模式依赖模型的 function calling 能力。已验证 Gemini 2.5 Flash
 - 各模型使用占比
 - 全部累计用量
 
-可设置每周 Token 软额度：
+可设置每个用户每周的 Token 硬额度：
 
 ```env
 WEEKLY_TOKEN_QUOTA=1000000
 ```
 
-`0` 表示不限制。
+`0` 表示不限制。达到上限后聊天接口会返回 `429`。
 
 ## 数据与安全
 
@@ -358,6 +411,7 @@ CI 配置：
 ## 文档索引
 
 - [文档目录](docs/README.md)
+- [生产部署](docs/deployment.md)
 - [模型配置与供应商兼容](docs/model-setup.md)
 - [知识库 / RAG](docs/knowledge-base.md)
 - [联网搜索与网页读取](docs/web-search.md)
@@ -375,14 +429,14 @@ CI 配置：
 - 联网搜索需要第三方搜索服务 Key
 - Agent 工具调用依赖模型支持 function calling
 - 推理模型可能不支持工具调用
-- 尚未提供多用户团队权限、计费、监控告警和正式生产部署编排
+- 尚未提供多用户团队权限、计费和管理员后台
+- Prometheus 告警规则已提供，但告警投递需要接入 Alertmanager 或自建 webhook
 - `ChatView.vue` 仍然较大，后续适合继续拆分组件
 
 ## 后续方向
 
-1. 生产部署：完整 Docker Compose、Nginx、HTTPS 和健康监控
-2. 运维：自动备份、日志收集、告警和恢复演练
-3. 知识库：更大规模向量索引和重排
-4. Agent：更多工具、任务计划和执行记录
-5. 团队：成员、权限和用量配额
-6. 前端：进一步拆分 `ChatView.vue`，优化移动端体验
+1. 运维：日志收集、Alertmanager 投递、自动备份和恢复演练
+2. 性能：消息分页、向量数据库、对象存储和任务队列扩展
+3. 团队：成员、权限、管理员后台和用量配额
+4. 前端：进一步拆分 `ChatView.vue`，优化移动端体验
+5. 工程：OpenAPI、幂等键、E2E 和压测

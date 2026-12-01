@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -17,7 +17,8 @@ import {
   setSessionCookie
 } from "../../lib/auth.js";
 import { resolveUser } from "../../lib/identity.js";
-import { mailConfigured, sendPasswordResetEmail, sendVerificationEmail } from "../../lib/mailer.js";
+import { enqueueEmail } from "../../lib/jobs.js";
+import { mailConfigured } from "../../lib/mailer.js";
 import { prisma } from "../../lib/prisma.js";
 import { recordAuthEvent } from "./auth-audit.js";
 import { consumeAuthToken, createAuthToken } from "./auth-tokens.js";
@@ -105,7 +106,7 @@ export async function authRoutes(app: FastifyInstance) {
         email: user.email
       });
 
-      const verification = await issueVerificationEmail(user, false);
+      const verification = await issueVerificationEmail(user, request.log, false);
       return reply.code(201).send({
         user: publicUser(user),
         authenticated: true,
@@ -292,7 +293,10 @@ export async function authRoutes(app: FastifyInstance) {
       if (user) {
         const token = await createAuthToken(user.id, "password_reset", PASSWORD_RESET_TTL_MS);
         devToken = token;
-        await sendPasswordResetEmail({ email: user.email!, name: user.name }, token).catch(() => undefined);
+        await enqueueEmail(
+          { kind: "reset", email: user.email!, name: user.name, token },
+          request.log
+        ).catch(() => undefined);
       }
       await recordAuthEvent(request, {
         event: "password_reset_request",
@@ -361,7 +365,7 @@ export async function authRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "当前账号没有邮箱。" });
       }
 
-      const result = await issueVerificationEmail(session.user);
+      const result = await issueVerificationEmail(session.user, request.log);
       await recordAuthEvent(request, {
         event: "email_verify_request",
         success: result.sent || Boolean(result.token),
@@ -497,12 +501,16 @@ export async function authRoutes(app: FastifyInstance) {
 
 async function issueVerificationEmail(
   user: { id: string; email: string | null; name: string | null },
+  logger?: FastifyBaseLogger,
   waitForSend = true
 ) {
   if (!user.email) return { sent: false, token: undefined };
   const token = await createAuthToken(user.id, "email_verify", EMAIL_VERIFICATION_TTL_MS);
-  const sending = sendVerificationEmail({ email: user.email, name: user.name }, token)
-    .then((result) => result.sent)
+  const sending = enqueueEmail(
+    { kind: "verify", email: user.email, name: user.name, token },
+    logger
+  )
+    .then(() => mailConfigured())
     .catch(() => false);
   if (!waitForSend) {
     void sending;

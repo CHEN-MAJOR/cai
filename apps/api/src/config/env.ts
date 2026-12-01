@@ -72,6 +72,12 @@ const envSchema = z.object({
   SMTP_USER: optionalString,
   SMTP_PASS: optionalString,
   MAIL_FROM: optionalString,
+  REDIS_URL: optionalString,
+  REDIS_REQUIRED: booleanValue.default(false),
+  METRICS_TOKEN: optionalString,
+  SENTRY_DSN: optionalUrl,
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
+  APP_VERSION: optionalString,
   DATABASE_URL: z.string().optional(),
   AI_PROVIDER: z
     .enum([

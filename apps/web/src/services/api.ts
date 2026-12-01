@@ -5,13 +5,14 @@ import type {
 } from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
-// Keep LAN access working without hard-coding the machine's current IP.
-// An explicit VITE_API_BASE_URL still takes precedence for deployed setups.
+// In Vite dev, the web and API run on different ports, so target port 4000.
+// Production builds are served by Nginx on the same origin and use /api directly.
+// An explicit VITE_API_BASE_URL still takes precedence for other setups.
 const configuredApiBaseUrl = import.meta.env?.VITE_API_BASE_URL?.trim();
 const API_BASE_URL = (configuredApiBaseUrl || (
-  typeof window !== "undefined"
+  import.meta.env.DEV && typeof window !== "undefined"
     ? `${window.location.protocol}//${window.location.hostname}:4000`
-    : "http://localhost:4000"
+    : ""
 )).replace(/\/+$/, "");
 const clientIdKey = "cai-client-id";
 const legacyTokenKey = "cai-auth-token";
