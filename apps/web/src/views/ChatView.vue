@@ -208,6 +208,14 @@ const providerMarks: Record<string, string> = {
   qwen: "Q",
   kimi: "K",
   gemini: "G",
+  claude: "C",
+  grok: "X",
+  zhipu: "Z",
+  minimax: "MM",
+  doubao: "D",
+  hunyuan: "H",
+  siliconflow: "SF",
+  openrouter: "OR",
   custom: "AI",
   mock: "M"
 };

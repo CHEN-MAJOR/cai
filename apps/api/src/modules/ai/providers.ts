@@ -7,6 +7,14 @@ export type AiProviderKey =
   | "qwen"
   | "kimi"
   | "gemini"
+  | "claude"
+  | "grok"
+  | "zhipu"
+  | "minimax"
+  | "doubao"
+  | "hunyuan"
+  | "siliconflow"
+  | "openrouter"
   | "custom";
 
 export interface AiModelOption {
@@ -90,6 +98,58 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
       "gemini-flash-latest",
       "gemini-pro-latest"
     ]
+  },
+  {
+    key: "claude",
+    label: "Anthropic Claude",
+    baseUrl: "https://api.anthropic.com/v1",
+    models: ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"]
+  },
+  {
+    key: "grok",
+    label: "xAI Grok",
+    baseUrl: "https://api.x.ai/v1",
+    models: ["grok-4", "grok-4-fast", "grok-3-mini"]
+  },
+  {
+    key: "zhipu",
+    label: "智谱 GLM",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    models: ["glm-4.6", "glm-4.5", "glm-4-flash"]
+  },
+  {
+    key: "minimax",
+    label: "MiniMax",
+    baseUrl: "https://api.minimax.chat/v1",
+    models: ["MiniMax-M2", "MiniMax-Text-01"]
+  },
+  {
+    key: "doubao",
+    label: "豆包 · 火山方舟",
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    models: ["doubao-seed-1-6-250615", "doubao-1-5-pro-32k-250115"]
+  },
+  {
+    key: "hunyuan",
+    label: "腾讯混元",
+    baseUrl: "https://api.hunyuan.cloud.tencent.com/v1",
+    models: ["hunyuan-t1-latest", "hunyuan-turbos-latest", "hunyuan-lite"]
+  },
+  {
+    key: "siliconflow",
+    label: "硅基流动",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    models: ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-72B-Instruct"]
+  },
+  {
+    key: "openrouter",
+    label: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    models: [
+      "anthropic/claude-sonnet-4.5",
+      "x-ai/grok-4",
+      "deepseek/deepseek-chat"
+    ]
   }
 ];
 
@@ -111,6 +171,27 @@ const MODEL_LABELS: Record<string, string> = {
   "gemini-3.8-flash": "Gemini 3.8 Flash",
   "gemini-flash-latest": "Gemini Flash Latest",
   "gemini-pro-latest": "Gemini Pro Latest",
+  "claude-sonnet-4-5": "Claude Sonnet 4.5",
+  "claude-haiku-4-5": "Claude Haiku 4.5",
+  "claude-opus-4-1": "Claude Opus 4.1",
+  "grok-4": "Grok 4",
+  "grok-4-fast": "Grok 4 Fast",
+  "grok-3-mini": "Grok 3 Mini",
+  "glm-4.6": "GLM-4.6",
+  "glm-4.5": "GLM-4.5",
+  "glm-4-flash": "GLM-4 Flash",
+  "MiniMax-M2": "MiniMax M2",
+  "MiniMax-Text-01": "MiniMax Text 01",
+  "doubao-seed-1-6-250615": "豆包 Seed 1.6",
+  "doubao-1-5-pro-32k-250115": "豆包 1.5 Pro 32K",
+  "hunyuan-t1-latest": "混元 T1",
+  "hunyuan-turbos-latest": "混元 Turbo S",
+  "hunyuan-lite": "混元 Lite",
+  "deepseek-ai/DeepSeek-V3": "DeepSeek V3（硅基流动）",
+  "Qwen/Qwen2.5-72B-Instruct": "Qwen 2.5 72B（硅基流动）",
+  "anthropic/claude-sonnet-4.5": "Claude Sonnet 4.5（OpenRouter）",
+  "x-ai/grok-4": "Grok 4（OpenRouter）",
+  "deepseek/deepseek-chat": "DeepSeek Chat（OpenRouter）",
   mock: "本地模拟"
 };
 
@@ -244,8 +325,12 @@ function buildProviderConfigs(defaultProvider: AiProviderKey): ProviderConfig[] 
       (useLegacyGlobal ? env.AI_BASE_URL : undefined) ??
       preset.baseUrl;
     let models = parseModelList(values.models);
+    const useGlobalModel =
+      isDefault &&
+      Boolean(env.AI_MODEL) &&
+      (useLegacyGlobal || modelLooksCompatible(preset.key, env.AI_MODEL!));
 
-    if (!models?.length && useLegacyGlobal && env.AI_MODEL) {
+    if (!models?.length && useGlobalModel && env.AI_MODEL) {
       models = uniqueModels([env.AI_MODEL, ...preset.models]);
     }
     models ??= preset.models;
@@ -331,7 +416,78 @@ function getProviderEnv(key: ProviderPreset["key"]): ProviderEnv {
         baseUrl: env.GEMINI_BASE_URL,
         models: env.GEMINI_MODELS
       };
+    case "claude":
+      return {
+        apiKey: env.ANTHROPIC_API_KEY,
+        baseUrl: env.ANTHROPIC_BASE_URL,
+        models: env.ANTHROPIC_MODELS
+      };
+    case "grok":
+      return {
+        apiKey: env.XAI_API_KEY,
+        baseUrl: env.XAI_BASE_URL,
+        models: env.XAI_MODELS
+      };
+    case "zhipu":
+      return {
+        apiKey: env.ZHIPU_API_KEY,
+        baseUrl: env.ZHIPU_BASE_URL,
+        models: env.ZHIPU_MODELS
+      };
+    case "minimax":
+      return {
+        apiKey: env.MINIMAX_API_KEY,
+        baseUrl: env.MINIMAX_BASE_URL,
+        models: env.MINIMAX_MODELS
+      };
+    case "doubao":
+      return {
+        apiKey: env.DOUBAO_API_KEY,
+        baseUrl: env.DOUBAO_BASE_URL,
+        models: env.DOUBAO_MODELS
+      };
+    case "hunyuan":
+      return {
+        apiKey: env.HUNYUAN_API_KEY,
+        baseUrl: env.HUNYUAN_BASE_URL,
+        models: env.HUNYUAN_MODELS
+      };
+    case "siliconflow":
+      return {
+        apiKey: env.SILICONFLOW_API_KEY,
+        baseUrl: env.SILICONFLOW_BASE_URL,
+        models: env.SILICONFLOW_MODELS
+      };
+    case "openrouter":
+      return {
+        apiKey: env.OPENROUTER_API_KEY,
+        baseUrl: env.OPENROUTER_BASE_URL,
+        models: env.OPENROUTER_MODELS
+      };
   }
+}
+
+const MODEL_PREFIXES: Partial<Record<AiProviderKey, string[]>> = {
+  openai: ["gpt-", "o1", "o3", "o4"],
+  deepseek: ["deepseek-"],
+  qwen: ["qwen"],
+  kimi: ["kimi-", "moonshot-"],
+  gemini: ["gemini-"],
+  claude: ["claude-"],
+  grok: ["grok-"],
+  zhipu: ["glm-"],
+  minimax: ["minimax-", "abab"],
+  doubao: ["doubao-", "ep-"],
+  hunyuan: ["hunyuan-"],
+  siliconflow: ["/"],
+  openrouter: ["/"]
+};
+
+function modelLooksCompatible(provider: AiProviderKey, model: string) {
+  const prefixes = MODEL_PREFIXES[provider];
+  if (!prefixes) return false;
+  const normalized = model.toLowerCase();
+  return prefixes.some((prefix) => normalized.includes(prefix));
 }
 
 function normalizeProvider(value: string): AiProviderKey {
@@ -342,6 +498,14 @@ function normalizeProvider(value: string): AiProviderKey {
     value === "qwen" ||
     value === "kimi" ||
     value === "gemini" ||
+    value === "claude" ||
+    value === "grok" ||
+    value === "zhipu" ||
+    value === "minimax" ||
+    value === "doubao" ||
+    value === "hunyuan" ||
+    value === "siliconflow" ||
+    value === "openrouter" ||
     value === "custom"
   ) {
     return value;

@@ -88,6 +88,86 @@ AI_API_KEY="your_api_key"
 AI_MODELS="model-a,model-b"
 ```
 
+## 更多供应商
+
+下面这些供应商同样使用 OpenAI 兼容接口，配置 Key 后会自动出现在模型选择器中。模型名可以按控制台提供的值通过 `*_MODELS` 覆盖。
+
+### Anthropic Claude
+
+```env
+AI_PROVIDER=claude
+ANTHROPIC_API_KEY="sk-ant-..."
+ANTHROPIC_MODELS="claude-sonnet-4-5,claude-haiku-4-5,claude-opus-4-1"
+ANTHROPIC_BASE_URL="https://api.anthropic.com/v1"
+```
+
+### xAI Grok
+
+```env
+AI_PROVIDER=grok
+XAI_API_KEY="xai-..."
+XAI_MODELS="grok-4,grok-4-fast,grok-3-mini"
+XAI_BASE_URL="https://api.x.ai/v1"
+```
+
+### 智谱 GLM
+
+```env
+AI_PROVIDER=zhipu
+ZHIPU_API_KEY="..."
+ZHIPU_MODELS="glm-4.6,glm-4.5,glm-4-flash"
+ZHIPU_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
+```
+
+### MiniMax
+
+```env
+AI_PROVIDER=minimax
+MINIMAX_API_KEY="..."
+MINIMAX_MODELS="MiniMax-M2,MiniMax-Text-01"
+MINIMAX_BASE_URL="https://api.minimax.chat/v1"
+```
+
+### 豆包 · 火山方舟
+
+```env
+AI_PROVIDER=doubao
+DOUBAO_API_KEY="..."
+DOUBAO_MODELS="doubao-seed-1-6-250615"
+DOUBAO_BASE_URL="https://ark.cn-beijing.volces.com/api/v3"
+```
+
+模型名通常使用火山方舟控制台里的模型 ID 或 Endpoint ID，请以控制台为准。
+
+### 腾讯混元
+
+```env
+AI_PROVIDER=hunyuan
+HUNYUAN_API_KEY="..."
+HUNYUAN_MODELS="hunyuan-t1-latest,hunyuan-turbos-latest,hunyuan-lite"
+HUNYUAN_BASE_URL="https://api.hunyuan.cloud.tencent.com/v1"
+```
+
+### 硅基流动
+
+```env
+AI_PROVIDER=siliconflow
+SILICONFLOW_API_KEY="..."
+SILICONFLOW_MODELS="deepseek-ai/DeepSeek-V3,Qwen/Qwen2.5-72B-Instruct"
+SILICONFLOW_BASE_URL="https://api.siliconflow.cn/v1"
+```
+
+### OpenRouter
+
+OpenRouter 可以用一个 Key 访问 Claude、Grok、DeepSeek 等多种模型：
+
+```env
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY="sk-or-..."
+OPENROUTER_MODELS="anthropic/claude-sonnet-4.5,x-ai/grok-4,deepseek/deepseek-chat"
+OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
+```
+
 ## 变量说明
 
 - `AI_PROVIDER`：默认供应商，取值 `mock`、`openai`、`openai-compatible`、`deepseek`、`qwen`、`kimi`、`gemini`、`custom`

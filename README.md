@@ -107,7 +107,7 @@ The browser automatically uses the host name from the page URL for API requests,
 
 The API starts with `AI_PROVIDER=mock`, so the chat interface can stream replies without a model key.
 
-内置 OpenAI 兼容供应商：`openai`、`deepseek`、`qwen`、`kimi`、`gemini`，也支持任意自定义兼容服务。配置了哪些供应商的 Key，页面顶部就会出现对应模型选择项；每个会话会记住自己使用的模型。
+内置 OpenAI 兼容供应商：`openai`、`deepseek`、`qwen`、`kimi`、`gemini`、`claude`、`grok`、`zhipu`、`minimax`、`doubao`、`hunyuan`、`siliconflow`、`openrouter`，也支持任意自定义兼容服务。配置了哪些供应商的 Key，页面顶部就会出现对应模型选择项；每个会话会记住自己使用的模型。
 
 在 `apps/api/.env` 中按需配置（示例）：
 

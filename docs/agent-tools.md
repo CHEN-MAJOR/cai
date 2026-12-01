@@ -66,6 +66,14 @@
 - DeepSeek Chat
 - Qwen
 - Kimi
+- Claude
+- Grok
+- 智谱 GLM
+- MiniMax
+- 豆包
+- 腾讯混元
+- 硅基流动
+- OpenRouter
 
 推理模型或特殊模型可能不支持工具调用。
 

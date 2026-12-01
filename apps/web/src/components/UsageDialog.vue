@@ -58,6 +58,14 @@ const providerMarks: Record<string, string> = {
   qwen: "Q",
   kimi: "K",
   gemini: "G",
+  claude: "C",
+  grok: "X",
+  zhipu: "Z",
+  minimax: "MM",
+  doubao: "D",
+  hunyuan: "H",
+  siliconflow: "SF",
+  openrouter: "OR",
   custom: "AI",
   mock: "M"
 };
@@ -68,6 +76,14 @@ const providerLabels: Record<string, string> = {
   qwen: "通义千问",
   kimi: "Kimi",
   gemini: "Google Gemini",
+  claude: "Anthropic Claude",
+  grok: "xAI Grok",
+  zhipu: "智谱 GLM",
+  minimax: "MiniMax",
+  doubao: "豆包",
+  hunyuan: "腾讯混元",
+  siliconflow: "硅基流动",
+  openrouter: "OpenRouter",
   custom: "自定义服务",
   mock: "本地模拟"
 };
