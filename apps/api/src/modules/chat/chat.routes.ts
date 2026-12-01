@@ -117,7 +117,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  app.post("/chat/stream", async (request, reply) => {
+  app.post("/chat/stream", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request, reply) => {
     const user = await resolveUser(request);
     const parsed = chatStreamRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });

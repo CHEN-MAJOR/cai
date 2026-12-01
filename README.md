@@ -138,3 +138,29 @@ Gemini 需要使用 OpenAI 兼容端点 `https://generativelanguage.googleapis.c
 - 支持展示模型返回的输入、输出和总 Token 用量
 - 模型下拉菜单中可以调整温度、最大输出长度，并测试当前模型连接
 - Token 用量依赖供应商返回；不支持用量字段的兼容服务不会显示统计
+
+## Testing and Backup
+
+运行自动化测试：
+
+```bash
+npm test
+```
+
+需要 MySQL 可用。测试不会调用真实模型。
+
+备份数据库和附件：
+
+```bash
+npm run db:backup
+```
+
+备份会写入 `backups/`，不会提交到 Git。
+
+恢复：
+
+```bash
+npm run db:restore -- -BackupDir backups/cai-YYYYMMDD-HHMMSS
+```
+
+接口限流、上传校验、备份恢复和 CI 说明见 `docs/operations.md`。

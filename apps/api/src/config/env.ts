@@ -36,6 +36,13 @@ const optionalUrl = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
   z.string().url().optional()
 );
+const booleanValue = z.preprocess((value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    return value.trim().toLowerCase() === "true" || value.trim() === "1";
+  }
+  return value;
+}, z.boolean());
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -43,6 +50,7 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   WEB_ORIGIN: z.string().default("http://localhost:5173"),
+  TRUST_PROXY: booleanValue.default(false),
   DATABASE_URL: z.string().optional(),
   AI_PROVIDER: z
     .enum(["mock", "openai", "openai-compatible", "deepseek", "qwen", "kimi", "gemini", "custom"])

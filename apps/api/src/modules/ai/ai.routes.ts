@@ -16,7 +16,7 @@ const testModelSchema = z.object({
 export async function aiRoutes(app: FastifyInstance) {
   app.get("/models", async () => getAiModelCatalog());
 
-  app.post("/test", async (request, reply) => {
+  app.post("/test", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
     await resolveUser(request);
     const body = testModelSchema.safeParse(request.body);
     if (!body.success) {

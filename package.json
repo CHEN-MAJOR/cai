@@ -11,11 +11,15 @@
     "dev:api": "npm run dev -w @cai/api",
     "dev:web": "npm run dev -w @cai/web",
     "build": "npm run build -w @cai/shared && npm run build -w @cai/api && npm run build -w @cai/web",
+    "test": "npm run test -w @cai/api && npm run test -w @cai/web",
     "prisma:generate": "npm run prisma:generate -w @cai/api",
-    "prisma:migrate": "npm run prisma:migrate -w @cai/api"
+    "prisma:migrate": "npm run prisma:migrate -w @cai/api",
+    "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/backup-db.ps1",
+    "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-db.ps1"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   }
 }

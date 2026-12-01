@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
+    "test": "tsx --test test/api.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio"
@@ -15,6 +16,7 @@
     "@cai/shared": "0.1.0",
     "@fastify/cors": "^11.0.0",
     "@fastify/multipart": "^9.2.1",
+    "@fastify/rate-limit": "^11.3.0",
     "@prisma/client": "^6.10.0",
     "dotenv": "^16.5.0",
     "fastify": "^5.4.0",
@@ -22,7 +24,7 @@
     "pdf-parse": "^1.1.1",
     "read-excel-file": "^6.0.1",
     "undici": "^6.27.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

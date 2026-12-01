@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: cai_root
+          MYSQL_DATABASE: cai
+          MYSQL_USER: cai
+          MYSQL_PASSWORD: cai_pass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      NODE_ENV: test
+      DATABASE_URL: mysql://cai:cai_pass@127.0.0.1:3306/cai
+      SHADOW_DATABASE_URL: mysql://root:cai_root@127.0.0.1:3306/cai_shadow
+      AI_PROVIDER: mock
+      WEB_ORIGIN: http://localhost:5173
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Create shadow database
+        run: >-
+          docker run --rm --network host mysql:8.4
+          mysql -h127.0.0.1 -uroot -pcai_root
+          -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
+
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+      - run: npm run build
+      - run: npm test

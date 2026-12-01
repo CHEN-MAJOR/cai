@@ -1,5 +1,6 @@
 import cors from "@fastify/cors";
 import fastify from "fastify";
+import rateLimit from "@fastify/rate-limit";
 import { allowedOrigins, env } from "./config/env.js";
 import { chatRoutes } from "./modules/chat/chat.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
@@ -11,6 +12,7 @@ import multipart from "@fastify/multipart";
 
 export async function buildApp() {
   const app = fastify({
+    trustProxy: env.TRUST_PROXY,
     logger: {
       level: env.NODE_ENV === "development" ? "info" : "warn"
     }
@@ -23,6 +25,12 @@ export async function buildApp() {
   });
   await app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 1 }
+  });
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: "1 minute",
+    allowList: (request) => request.url.startsWith("/health")
   });
 
   await app.register(healthRoutes, { prefix: "/health" });

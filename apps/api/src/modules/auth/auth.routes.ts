@@ -13,7 +13,7 @@ const credentialsSchema = z.object({
 });
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post("/auth/register", async (request, reply) => {
+  app.post("/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
     const parsed = credentialsSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "请输入有效邮箱，密码至少需要 8 位。" });
     if (await prisma.user.findUnique({ where: { email: parsed.data.email } })) {
@@ -26,7 +26,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.code(201).send(await createSession(user));
   });
 
-  app.post("/auth/login", async (request, reply) => {
+  app.post("/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
     const parsed = credentialsSchema.omit({ name: true }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "邮箱或密码格式无效。" });
     const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });

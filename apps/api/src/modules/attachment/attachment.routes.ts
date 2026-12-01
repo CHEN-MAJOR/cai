@@ -11,10 +11,13 @@ import { prisma } from "../../lib/prisma.js";
 
 const attachmentParams = z.object({ id: z.string().min(1).max(191) });
 const uploadDirectory = path.resolve(process.cwd(), "uploads");
-const supportedExtensions = new Set([".txt", ".md", ".csv", ".json", ".log", ".pdf", ".docx", ".xlsx"]);
+const textExtensions = new Set([".txt", ".md", ".csv", ".json", ".log"]);
+const supportedExtensions = new Set([...textExtensions, ".pdf", ".docx", ".xlsx"]);
+const pdfSignature = Buffer.from("%PDF-", "ascii");
+const zipSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 export async function attachmentRoutes(app: FastifyInstance) {
-  app.post("/attachments", async (request, reply) => {
+  app.post("/attachments", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const user = await resolveUser(request);
     const part = await request.file();
     if (!part) return reply.code(400).send({ error: "请选择需要上传的文件。" });
@@ -24,8 +27,13 @@ export async function attachmentRoutes(app: FastifyInstance) {
       return reply.code(415).send({ error: "支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON 和 LOG 文件。" });
     }
 
-    const buffer = await part.toBuffer();
+    const buffer = await part.toBuffer().catch(() => null);
+    if (!buffer) return reply.code(413).send({ error: "文件不能超过 10MB。" });
     if (!buffer.length) return reply.code(400).send({ error: "文件内容为空。" });
+
+    const signatureError = validateFileSignature(buffer, extension);
+    if (signatureError) return reply.code(415).send({ error: signatureError });
+
     await mkdir(uploadDirectory, { recursive: true });
     const storageName = `${randomUUID()}${extension}`;
     const storagePath = path.join(uploadDirectory, storageName);
@@ -62,6 +70,43 @@ export async function attachmentRoutes(app: FastifyInstance) {
     await unlink(attachment.storagePath).catch(() => undefined);
     return reply.code(204).send();
   });
+}
+
+export function validateFileSignature(buffer: Buffer, extension: string) {
+  if (extension === ".pdf") {
+    return buffer.subarray(0, 5).equals(pdfSignature)
+      ? null
+      : "文件内容与 PDF 格式不匹配。";
+  }
+
+  if (extension === ".docx" || extension === ".xlsx") {
+    return buffer.subarray(0, 4).equals(zipSignature)
+      ? null
+      : "文件内容与 Office 文档格式不匹配。";
+  }
+
+  if (textExtensions.has(extension)) {
+    if (buffer.includes(0)) {
+      return "文本文件包含无效的二进制内容。";
+    }
+
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+      return "文本文件不是有效的 UTF-8 编码。";
+    }
+
+    if (extension === ".json") {
+      try {
+        JSON.parse(text);
+      } catch {
+        return "JSON 文件格式不正确。";
+      }
+    }
+  }
+
+  return null;
 }
 
 async function extractText(buffer: Buffer, extension: string) {
