@@ -61,7 +61,7 @@ WEEKLY_TOKEN_QUOTA=1000000
 项目提供 PowerShell 备份脚本，备份内容包括：
 
 - MySQL 数据库
-- `apps/api/uploads` 附件目录
+- `apps/api/uploads` 附件和知识库原始文件目录
 
 执行：
 
@@ -90,7 +90,7 @@ backups/
 npm run db:restore -- -BackupDir backups/cai-20261201-120000
 ```
 
-确认时输入 `YES`。如果备份目录中存在 `uploads`，附件也会恢复。
+确认时输入 `YES`。如果备份目录中存在 `uploads`，附件和知识库原始文件也会恢复。
 
 ## 自动化测试
 

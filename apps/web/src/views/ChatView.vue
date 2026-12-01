@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
 import {
-  Archive, ArrowDown, Bot, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
+  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
   Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
@@ -11,6 +11,7 @@ import MarkdownContent from "../components/MarkdownContent.vue";
 import WorkspaceLibrary, { type CloudPromptLibraryItem, type PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import CommandPalette from "../components/CommandPalette.vue";
+import KnowledgeLibrary from "../components/KnowledgeLibrary.vue";
 import SciFiParticleField from "../components/SciFiParticleField.vue";
 import UsageDialog from "../components/UsageDialog.vue";
 import { useModalFocus } from "../composables/useModalFocus";
@@ -115,6 +116,7 @@ const isSettingsOpen = ref(false);
 const isWorkspaceOpen = ref(false);
 const isAccountOpen = ref(false);
 const isUsageOpen = ref(false);
+const isKnowledgeOpen = ref(false);
 const isCommandPaletteOpen = ref(false);
 const currentUser = ref<AuthUser | null>(null);
 const workspaceTab = ref<"groups" | "prompts">("groups");
@@ -224,7 +226,7 @@ onMounted(async () => {
   window.addEventListener("storage", handlePreferenceStorageChange);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.addEventListener("change", applyPreferences);
-  await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), loadWorkspace()]);
+  await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), chatStore.loadKnowledgeBases(), loadWorkspace()]);
   if (hasAuthToken()) currentUser.value = await fetchCurrentUser().catch(() => null);
   await nextTick();
   scrollToBottom(false);
@@ -303,6 +305,11 @@ function handleGlobalShortcut(event: KeyboardEvent) {
     isCommandPaletteOpen.value = !isCommandPaletteOpen.value;
   }
   if (event.key === "Escape") {
+    if (isKnowledgeOpen.value) {
+      event.preventDefault();
+      isKnowledgeOpen.value = false;
+      return;
+    }
     if (isUsageOpen.value) {
       event.preventDefault();
       isUsageOpen.value = false;
@@ -475,6 +482,14 @@ function chooseModel(item: AiModelOption) {
   isModelMenuOpen.value = false;
   modelPickerTrigger.value?.focus();
   void chatStore.selectAiModel(item.provider, item.model);
+}
+
+function handleKnowledgeSelect(id: string | null) {
+  void chatStore.selectKnowledgeBase(id);
+}
+
+function handleKnowledgeChanged() {
+  void chatStore.loadKnowledgeBases();
 }
 
 function modelDisplayName(provider: string | null, model: string | null) {
@@ -922,6 +937,10 @@ async function confirmDelete() {
                 <summary><LoaderCircle v-if="chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content" class="spin" :size="13" /><Sparkles v-else :size="13" /><span>{{ chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content ? "正在推理…" : "思考过程" }}</span><ChevronDown class="reasoning-chevron" :size="13" /></summary>
                 <div class="reasoning-text">{{ message.reasoningContent }}</div>
               </details>
+              <details v-if="message.role !== 'user' && message.citations.length" class="citations-block">
+                <summary><BookOpen :size="13" /><span>参考资料</span><small>{{ message.citations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
+                <div v-for="citation in message.citations" :key="citation.index" class="citation-item"><strong>[{{ citation.index }}] {{ citation.documentName }}</strong><p>{{ citation.snippet }}</p></div>
+              </details>
               <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
               <p v-else-if="message.content">{{ message.content }}</p>
               <Transition name="streaming-indicator">
@@ -938,7 +957,7 @@ async function confirmDelete() {
         <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
         <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
         <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id"><Paperclip :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
-        <div class="composer-tools"><span class="tool-buttons"><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
+        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" @click="isKnowledgeOpen = true"><BookOpen :size="14" /> {{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</button><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
         <form class="composer" @submit.prevent="submitMessage()">
           <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" />
           <span v-if="draftCount > 5000" class="draft-count">{{ draftCount }}/6000</span>
@@ -1004,6 +1023,7 @@ async function confirmDelete() {
     <CommandPalette :open="isCommandPaletteOpen" :conversations="chatStore.conversations" :prompts="cloudPrompts" :current-theme="theme" @close="isCommandPaletteOpen = false" @new-chat="startFromCommand" @select-conversation="selectConversationFromCommand" @use-prompt="usePromptFromCommand" @open-workspace="isCommandPaletteOpen = false; openWorkspace('prompts')" @open-settings="isCommandPaletteOpen = false; isSettingsOpen = true" @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')" />
     <AccountDialog :open="isAccountOpen" :user="currentUser" @close="isAccountOpen = false" @changed="handleAccountChanged" />
     <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
+    <KnowledgeLibrary :open="isKnowledgeOpen" :knowledge-bases="chatStore.knowledgeBases" :selected-id="chatStore.selectedKnowledgeBaseId" @close="isKnowledgeOpen = false" @select="handleKnowledgeSelect" @changed="handleKnowledgeChanged" />
 
     <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>删除这个对话？</h3><p>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>
   </main>

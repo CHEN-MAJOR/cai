@@ -23,6 +23,8 @@ model User {
   groups        ConversationGroup[]
   prompts       PromptTemplate[]
   attachments   Attachment[]
+  knowledgeBases KnowledgeBase[]
+  knowledgeDocuments KnowledgeDocument[]
   sessions      UserSession[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -49,6 +51,8 @@ model Conversation {
   groupId    String?
   aiProvider String?  @db.VarChar(40)
   aiModel    String?  @db.VarChar(120)
+  knowledgeBaseId String?
+  knowledgeBase KnowledgeBase? @relation(fields: [knowledgeBaseId], references: [id], onDelete: SetNull)
   user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   group     ConversationGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
   messages  Message[]
@@ -57,6 +61,7 @@ model Conversation {
 
   @@index([userId])
   @@index([groupId])
+  @@index([knowledgeBaseId])
   @@index([updatedAt])
   @@index([isArchived, isFavorite, updatedAt])
 }
@@ -73,6 +78,7 @@ model Message {
   promptTokens   Int?
   completionTokens Int?
   totalTokens    Int?
+  citations      Json?
   parentMessageId String?
   variantIndex   Int          @default(0)
   parentMessage  Message?     @relation("MessageVariants", fields: [parentMessageId], references: [id], onDelete: SetNull)
@@ -128,4 +134,52 @@ model Attachment {
 
   @@index([userId, createdAt])
   @@index([messageId])
+}
+
+model KnowledgeBase {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(500)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents   KnowledgeDocument[]
+  chunks      KnowledgeChunk[]
+  conversations Conversation[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model KnowledgeDocument {
+  id              String   @id @default(cuid())
+  knowledgeBaseId String
+  userId          String
+  name            String   @db.VarChar(191)
+  mimeType        String   @db.VarChar(120)
+  size            Int
+  storagePath     String?  @db.VarChar(500)
+  extractedText   String?  @db.LongText
+  status          String   @default("READY") @db.VarChar(20)
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks          KnowledgeChunk[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([knowledgeBaseId, createdAt])
+}
+
+model KnowledgeChunk {
+  id              String   @id @default(cuid())
+  knowledgeBaseId String
+  documentId      String
+  chunkIndex      Int
+  content         String   @db.Text
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  document        KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+
+  @@index([knowledgeBaseId])
+  @@index([documentId, chunkIndex])
 }

@@ -3,7 +3,7 @@ import test, { after, before } from "node:test";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { streamAiResponse } from "../src/modules/ai/ai.service.js";
-import { validateFileSignature } from "../src/modules/attachment/attachment.routes.js";
+import { validateFileSignature } from "../src/lib/file-text.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -202,6 +202,69 @@ test("orphan conversations are not adopted by new guests", async () => {
     );
   } finally {
     await prisma.conversation.deleteMany({ where: { id: orphan.id } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
+});
+
+test("knowledge base text ingestion and retrieval", async () => {
+  const userId = `test-knowledge-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+
+  try {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/knowledge-bases",
+      headers,
+      payload: { name: "测试知识库", description: "自动化测试" }
+    });
+    assert.equal(created.statusCode, 201);
+    const knowledgeBaseId = created.json().knowledgeBase.id as string;
+
+    const document = await app.inject({
+      method: "POST",
+      url: `/api/knowledge-bases/${knowledgeBaseId}/text`,
+      headers,
+      payload: {
+        name: "秦朝资料",
+        content:
+          "秦始皇统一六国，建立了中国历史上第一个中央集权的封建王朝。秦朝推行郡县制，统一文字、货币和度量衡。"
+      }
+    });
+    assert.equal(document.statusCode, 201);
+    assert.ok(document.json().document.chunkCount > 0);
+
+    const search = await app.inject({
+      method: "POST",
+      url: `/api/knowledge-bases/${knowledgeBaseId}/search`,
+      headers,
+      payload: { query: "秦始皇 统一六国", limit: 3 }
+    });
+    assert.equal(search.statusCode, 200);
+    const citations = search.json().citations as Array<{
+      documentName: string;
+      snippet: string;
+      score: number;
+    }>;
+    assert.ok(citations.length > 0);
+    assert.equal(citations[0].documentName, "秦朝资料");
+    assert.ok(citations[0].score > 0);
+
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/knowledge-bases/${knowledgeBaseId}`,
+      headers
+    });
+    assert.equal(detail.statusCode, 200);
+    assert.equal(detail.json().knowledgeBase.documents.length, 1);
+
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/api/knowledge-bases/${knowledgeBaseId}`,
+      headers
+    });
+    assert.equal(removed.statusCode, 204);
+  } finally {
+    await prisma.knowledgeBase.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   }
 });

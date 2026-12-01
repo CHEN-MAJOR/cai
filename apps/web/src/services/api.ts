@@ -1,6 +1,7 @@
 import type {
   AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
-  ConversationGroup, ConversationSummary, PromptTemplate, UsageSummary
+  ConversationGroup, ConversationSummary, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeCitation,
+  KnowledgeDocumentSummary, PromptTemplate, UsageSummary
 } from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
@@ -87,6 +88,46 @@ export async function fetchUsageSummary() {
   const response = await apiFetch("/api/usage");
   return (await response.json()) as UsageSummary;
 }
+
+export async function fetchKnowledgeBases() {
+  const response = await apiFetch("/api/knowledge-bases");
+  return ((await response.json()) as { knowledgeBases: KnowledgeBaseSummary[] }).knowledgeBases;
+}
+export async function fetchKnowledgeBase(id: string) {
+  const response = await apiFetch(`/api/knowledge-bases/${id}`);
+  return ((await response.json()) as { knowledgeBase: KnowledgeBaseDetail }).knowledgeBase;
+}
+export async function createKnowledgeBase(input: { name: string; description?: string }) {
+  const response = await apiFetch("/api/knowledge-bases", { method: "POST", body: JSON.stringify(input) });
+  return ((await response.json()) as { knowledgeBase: KnowledgeBaseSummary }).knowledgeBase;
+}
+export async function updateKnowledgeBase(id: string, input: { name?: string; description?: string }) {
+  const response = await apiFetch(`/api/knowledge-bases/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+  return ((await response.json()) as { knowledgeBase: KnowledgeBaseSummary }).knowledgeBase;
+}
+export async function deleteKnowledgeBase(id: string) {
+  await apiFetch(`/api/knowledge-bases/${id}`, { method: "DELETE" });
+}
+export async function uploadKnowledgeDocument(id: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await apiFetch(`/api/knowledge-bases/${id}/documents`, { method: "POST", body: form });
+  return ((await response.json()) as { document: KnowledgeDocumentSummary }).document;
+}
+export async function createKnowledgeText(id: string, input: { name: string; content: string }) {
+  const response = await apiFetch(`/api/knowledge-bases/${id}/text`, { method: "POST", body: JSON.stringify(input) });
+  return ((await response.json()) as { document: KnowledgeDocumentSummary }).document;
+}
+export async function deleteKnowledgeDocument(id: string, documentId: string) {
+  await apiFetch(`/api/knowledge-bases/${id}/documents/${documentId}`, { method: "DELETE" });
+}
+export async function searchKnowledge(id: string, query: string, limit = 5) {
+  const response = await apiFetch(`/api/knowledge-bases/${id}/search`, {
+    method: "POST",
+    body: JSON.stringify({ query, limit })
+  });
+  return ((await response.json()) as { citations: KnowledgeCitation[] }).citations;
+}
 export async function fetchMessages(conversationId: string) {
   const response = await apiFetch(`/api/conversations/${conversationId}/messages`);
   return ((await response.json()) as { messages: ChatMessage[] }).messages;
@@ -100,7 +141,7 @@ export async function deleteConversation(conversationId: string) {
 }
 export async function updateConversation(
   conversationId: string,
-  updates: Partial<Pick<ConversationSummary, "title" | "isFavorite" | "isArchived" | "groupId" | "aiProvider" | "aiModel">>
+  updates: Partial<Pick<ConversationSummary, "title" | "isFavorite" | "isArchived" | "groupId" | "aiProvider" | "aiModel" | "knowledgeBaseId">>
 ) {
   const response = await apiFetch(`/api/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(updates) });
   return ((await response.json()) as { conversation: ConversationSummary }).conversation;

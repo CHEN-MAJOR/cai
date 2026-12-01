@@ -20,6 +20,7 @@ Stores one chat thread.
 - `groupId`
 - `aiProvider`
 - `aiModel`
+- `knowledgeBaseId`
 - `createdAt`
 - `updatedAt`
 
@@ -34,7 +35,46 @@ Stores each chat message.
 - `reasoningContent`: 推理模型的思考过程
 - `aiProvider` / `aiModel`: 生成该条助手消息时使用的模型
 - `promptTokens` / `completionTokens` / `totalTokens`: 模型返回的 Token 用量
+- `citations`: 知识库引用来源
 - `parentMessageId` / `variantIndex`: 消息分支
+- `createdAt`
+
+### KnowledgeBase
+
+用户创建的知识库。
+
+- `id`
+- `userId`
+- `name`
+- `description`
+- `createdAt`
+- `updatedAt`
+
+### KnowledgeDocument
+
+知识库中的文档。
+
+- `id`
+- `knowledgeBaseId`
+- `userId`
+- `name`
+- `mimeType`
+- `size`
+- `storagePath`
+- `extractedText`
+- `status`
+- `createdAt`
+- `updatedAt`
+
+### KnowledgeChunk
+
+文档切分后的检索片段。
+
+- `id`
+- `knowledgeBaseId`
+- `documentId`
+- `chunkIndex`
+- `content`
 - `createdAt`
 
 ## Migration

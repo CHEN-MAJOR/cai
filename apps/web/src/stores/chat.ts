@@ -1,7 +1,7 @@
-import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary } from "@cai/shared";
+import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversations, fetchMessages, streamChat, updateConversation } from "../services/api";
+import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessages, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
 
 const pendingConversationId = "pending";
@@ -27,6 +27,8 @@ export const useChatStore = defineStore("chat", () => {
   const selectedAiModel = ref("");
   const temperature = ref(readStoredNumber(temperatureStorageKey, 0.7, 0, 2));
   const maxTokens = ref(readStoredNumber(maxTokensStorageKey, 0, 0, 100_000));
+  const knowledgeBases = ref<KnowledgeBaseSummary[]>([]);
+  const selectedKnowledgeBaseId = ref<string | null>(null);
   const isLoadingAiModels = ref(false);
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let streamController: AbortController | null = null;
@@ -35,6 +37,7 @@ export const useChatStore = defineStore("chat", () => {
   const activeConversation = computed(() => conversations.value.find((item) => item.id === activeConversationId.value));
   const messages = computed(() => buildActivePath(allMessages.value, branchSelections.value));
   const selectedAiOption = computed(() => aiModels.value.find((item) => item.provider === selectedAiProvider.value && item.model === selectedAiModel.value) ?? null);
+  const selectedKnowledgeBase = computed(() => knowledgeBases.value.find((item) => item.id === selectedKnowledgeBaseId.value) ?? null);
 
   async function loadConversations() {
     isLoadingConversations.value = true;
@@ -43,7 +46,10 @@ export const useChatStore = defineStore("chat", () => {
       conversations.value = await fetchConversations();
       isServiceAvailable.value = true;
       if (!activeConversationId.value && conversations.value[0]) await selectConversation(conversations.value[0].id);
-      else applyConversationSelection(activeConversation.value);
+      else {
+        applyConversationSelection(activeConversation.value);
+        applyConversationKnowledgeBase(activeConversation.value);
+      }
     } catch (error) { isServiceAvailable.value = false; showError(error); }
     finally { isLoadingConversations.value = false; }
   }
@@ -119,6 +125,31 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  async function loadKnowledgeBases() {
+    try {
+      knowledgeBases.value = await fetchKnowledgeBases();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function selectKnowledgeBase(knowledgeBaseId: string | null) {
+    selectedKnowledgeBaseId.value = knowledgeBaseId;
+    const conversation = activeConversation.value;
+    if (!conversation) return true;
+    try {
+      upsertConversation(await updateConversation(conversation.id, { knowledgeBaseId }));
+      return true;
+    } catch (error) {
+      showError(error);
+      return false;
+    }
+  }
+
+  function applyConversationKnowledgeBase(conversation: ConversationSummary | null | undefined) {
+    selectedKnowledgeBaseId.value = conversation?.knowledgeBaseId ?? null;
+  }
+
   async function selectConversation(conversationId: string) {
     if (isStreaming.value) return;
     activeConversationId.value = conversationId;
@@ -130,6 +161,7 @@ export const useChatStore = defineStore("chat", () => {
       allMessages.value = (await fetchMessages(conversationId)).filter((message) => message.role !== "assistant" || message.content.trim());
       isServiceAvailable.value = true;
       applyConversationSelection(conversations.value.find((item) => item.id === conversationId));
+      applyConversationKnowledgeBase(conversations.value.find((item) => item.id === conversationId));
     } catch (error) { isServiceAvailable.value = false; showError(error); }
     finally { isLoadingMessages.value = false; }
   }
@@ -204,6 +236,7 @@ export const useChatStore = defineStore("chat", () => {
         regenerateFromMessageId: options.regenerateFromMessageId,
         provider: selectedAiProvider.value || undefined,
         model: selectedAiModel.value || undefined,
+        knowledgeBaseId: selectedKnowledgeBaseId.value,
         temperature: temperature.value,
         maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
       }, (event) => {
@@ -211,6 +244,7 @@ export const useChatStore = defineStore("chat", () => {
           activeConversationId.value = event.conversation.id;
           upsertConversation(event.conversation);
           applyConversationSelection(event.conversation);
+          applyConversationKnowledgeBase(event.conversation);
           movePendingMessages(event.conversation.id);
         } else if (event.type === "user_message" && localUser) {
           replaceLocalMessage(localUser.id, event.message);
@@ -318,7 +352,8 @@ export const useChatStore = defineStore("chat", () => {
   return {
     activeConversation, activeConversationId, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
     errorMessage, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isReceiving, isStreaming, isServiceAvailable,
-    loadAiModels, loadConversations, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, sendMessage,
+    knowledgeBases,
+    loadAiModels, loadConversations, loadKnowledgeBases, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
     startNewConversation, stopStreaming, temperature, variantsFor
   };
 });
@@ -359,6 +394,7 @@ function makeLocalMessage(role: "user" | "assistant", content: string, parentMes
     promptTokens: null,
     completionTokens: null,
     totalTokens: null,
+    citations: [],
     parentMessageId,
     variantIndex: 0,
     attachments,

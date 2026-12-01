@@ -8,6 +8,7 @@ export interface ConversationSummary {
   groupId: string | null;
   aiProvider: string | null;
   aiModel: string | null;
+  knowledgeBaseId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +51,7 @@ export interface ChatMessage {
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
+  citations: KnowledgeCitation[];
   parentMessageId: string | null;
   variantIndex: number;
   attachments: AttachmentSummary[];
@@ -105,6 +107,38 @@ export interface UsageSummary {
   quota: UsageQuota;
 }
 
+export interface KnowledgeCitation {
+  index: number;
+  documentId: string;
+  documentName: string;
+  snippet: string;
+  score: number;
+}
+
+export interface KnowledgeBaseSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  documentCount: number;
+  chunkCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeDocumentSummary {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  status: "PROCESSING" | "READY" | "FAILED";
+  chunkCount: number;
+  createdAt: string;
+}
+
+export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
+  documents: KnowledgeDocumentSummary[];
+}
+
 export interface ConversationGroup {
   id: string;
   name: string;
@@ -132,6 +166,7 @@ export interface ChatStreamRequest {
   regenerateFromMessageId?: string;
   provider?: string;
   model?: string;
+  knowledgeBaseId?: string | null;
   temperature?: number;
   maxTokens?: number;
 }

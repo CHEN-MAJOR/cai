@@ -1,5 +1,5 @@
-import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary } from "@cai/shared";
-import type { Attachment, Conversation, Message, MessageRole } from "@prisma/client";
+import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation } from "@cai/shared";
+import type { Attachment, Conversation, Message, MessageRole, Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { allowedOrigins, env } from "../../config/env.js";
@@ -7,6 +7,7 @@ import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
 import { type AiChatMessage, type AiUsage, streamAiResponse } from "../ai/ai.service.js";
 import { AiSelectionError, resolveAiSelection, type AiModelConfig } from "../ai/providers.js";
+import { retrieveKnowledge } from "../knowledge/retrieval.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
 const createConversationSchema = z.object({
@@ -19,7 +20,8 @@ const updateConversationSchema = z.object({
   isArchived: z.boolean().optional(),
   groupId: z.string().min(1).max(191).nullable().optional(),
   aiProvider: z.string().min(1).max(40).optional(),
-  aiModel: z.string().min(1).max(120).optional()
+  aiModel: z.string().min(1).max(120).optional(),
+  knowledgeBaseId: z.string().min(1).max(191).nullable().optional()
 }).refine((value) => Object.keys(value).length > 0);
 const chatStreamRequestSchema = z.object({
   conversationId: z.string().min(1).max(191).optional(),
@@ -30,6 +32,7 @@ const chatStreamRequestSchema = z.object({
   regenerateFromMessageId: z.string().min(1).max(191).optional(),
   provider: z.string().min(1).max(40).optional(),
   model: z.string().min(1).max(120).optional(),
+  knowledgeBaseId: z.string().min(1).max(191).nullable().optional(),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(1).max(100_000).optional()
 });
@@ -80,6 +83,9 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!params.success || !body.success) return reply.code(400).send({ error: "会话更新参数无效。" });
     if (body.data.groupId && !(await ownsGroup(user.id, body.data.groupId))) {
       return reply.code(400).send({ error: "会话分组不存在。" });
+    }
+    if (body.data.knowledgeBaseId && !(await ownsKnowledgeBase(user.id, body.data.knowledgeBaseId))) {
+      return reply.code(400).send({ error: "知识库不存在。" });
     }
     let updateData = body.data;
     if (body.data.aiProvider !== undefined || body.data.aiModel !== undefined) {
@@ -138,11 +144,31 @@ export async function chatRoutes(app: FastifyInstance) {
       throw error;
     }
 
-    let activeConversation = conversation;
+    const knowledgeBaseId = parsed.data.knowledgeBaseId === undefined
+      ? conversation.knowledgeBaseId
+      : parsed.data.knowledgeBaseId;
+    if (knowledgeBaseId && !(await ownsKnowledgeBase(user.id, knowledgeBaseId))) {
+      return reply.code(400).send({ error: "知识库不存在。" });
+    }
+
+    const conversationData: {
+      aiProvider?: string;
+      aiModel?: string;
+      knowledgeBaseId?: string | null;
+    } = {};
     if (conversation.aiProvider !== modelConfig.provider || conversation.aiModel !== modelConfig.model) {
+      conversationData.aiProvider = modelConfig.provider;
+      conversationData.aiModel = modelConfig.model;
+    }
+    if (conversation.knowledgeBaseId !== knowledgeBaseId) {
+      conversationData.knowledgeBaseId = knowledgeBaseId;
+    }
+
+    let activeConversation = conversation;
+    if (Object.keys(conversationData).length) {
       activeConversation = await prisma.conversation.update({
         where: { id: conversation.id },
-        data: { aiProvider: modelConfig.provider, aiModel: modelConfig.model }
+        data: conversationData
       });
     }
 
@@ -170,7 +196,10 @@ export async function chatRoutes(app: FastifyInstance) {
       send({ type: "conversation", conversation: mapConversation(activeConversation) });
       const userMessage = await resolveUserMessage(request, user.id, conversation.id, parsed.data);
       if (!parsed.data.regenerateFromMessageId) send({ type: "user_message", message: mapMessage(userMessage) });
-      const context = await buildContext(conversation.id, userMessage.id);
+      const citations = knowledgeBaseId
+        ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5)
+        : [];
+      const context = await buildContext(conversation.id, userMessage.id, citations);
       let assistantContent = "";
       let reasoningContent = "";
       let usage: AiUsage | null = null;
@@ -201,6 +230,9 @@ export async function chatRoutes(app: FastifyInstance) {
           promptTokens: usage?.promptTokens ?? null,
           completionTokens: usage?.completionTokens ?? null,
           totalTokens: usage?.totalTokens ?? null,
+          citations: citations.length
+            ? (citations as unknown as Prisma.InputJsonValue)
+            : undefined,
           parentMessageId: userMessage.id,
           variantIndex
         },
@@ -254,7 +286,11 @@ async function resolveUserMessage(
   return message;
 }
 
-async function buildContext(conversationId: string, leafId: string): Promise<AiChatMessage[]> {
+async function buildContext(
+  conversationId: string,
+  leafId: string,
+  citations: KnowledgeCitation[] = []
+): Promise<AiChatMessage[]> {
   const all = await prisma.message.findMany({ where: { conversationId }, include: { attachments: true }, orderBy: { createdAt: "asc" } });
   const byId = new Map(all.map((message) => [message.id, message]));
   const path: typeof all = [];
@@ -271,8 +307,27 @@ async function buildContext(conversationId: string, leafId: string): Promise<AiC
     const leafIndex = all.findIndex((message) => message.id === leafId);
     selected = leafIndex === -1 ? all : all.slice(0, leafIndex + 1);
   }
+  const knowledgeBlock = citations.length
+    ? [
+        "你可以参考以下知识库资料回答问题：",
+        ...citations.map(
+          (citation) =>
+            `[${citation.index}] 《${citation.documentName}》\n${citation.snippet}`
+        ),
+        "请优先依据这些资料回答；如果资料不足，请明确说明。引用资料时使用 [1]、[2] 这样的编号。"
+      ].join("\n\n")
+    : "";
+
   return [
-    { role: "system", content: "你是 CAI，一个直接、清晰、可靠的中文 AI 助手。回答应贴近用户问题，必要时主动说明假设。" },
+    {
+      role: "system",
+      content: [
+        "你是 CAI，一个直接、清晰、可靠的中文 AI 助手。回答应贴近用户问题，必要时主动说明假设。",
+        knowledgeBlock
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    },
     ...selected.slice(-24).map((message) => ({
       role: mapRole(message.role),
       content: message.role === "USER" && message.attachments.length
@@ -299,13 +354,16 @@ async function getOrCreateConversation(userId: string, conversationId: string | 
 async function ownsGroup(userId: string, groupId: string) {
   return Boolean(await prisma.conversationGroup.findFirst({ where: { id: groupId, userId }, select: { id: true } }));
 }
+async function ownsKnowledgeBase(userId: string, knowledgeBaseId: string) {
+  return Boolean(await prisma.knowledgeBase.findFirst({ where: { id: knowledgeBaseId, userId }, select: { id: true } }));
+}
 function buildTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
   return normalized.length <= 24 ? normalized || "新的对话" : `${normalized.slice(0, 24)}...`;
 }
 type MessageWithAttachments = Message & { attachments: Attachment[] };
 function mapConversation(conversation: Conversation): ConversationSummary {
-  return { id: conversation.id, title: conversation.title, isFavorite: conversation.isFavorite, isArchived: conversation.isArchived, groupId: conversation.groupId, aiProvider: conversation.aiProvider, aiModel: conversation.aiModel, createdAt: conversation.createdAt.toISOString(), updatedAt: conversation.updatedAt.toISOString() };
+  return { id: conversation.id, title: conversation.title, isFavorite: conversation.isFavorite, isArchived: conversation.isArchived, groupId: conversation.groupId, aiProvider: conversation.aiProvider, aiModel: conversation.aiModel, knowledgeBaseId: conversation.knowledgeBaseId, createdAt: conversation.createdAt.toISOString(), updatedAt: conversation.updatedAt.toISOString() };
 }
 function mapMessage(message: MessageWithAttachments): ChatMessage {
   return {
@@ -313,6 +371,7 @@ function mapMessage(message: MessageWithAttachments): ChatMessage {
     reasoningContent: message.reasoningContent ?? "",
     aiProvider: message.aiProvider, aiModel: message.aiModel,
     promptTokens: message.promptTokens, completionTokens: message.completionTokens, totalTokens: message.totalTokens,
+    citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
     parentMessageId: message.parentMessageId, variantIndex: message.variantIndex,
     attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, status: file.status as "PROCESSING" | "READY" | "FAILED", createdAt: file.createdAt.toISOString() })),
     createdAt: message.createdAt.toISOString()
