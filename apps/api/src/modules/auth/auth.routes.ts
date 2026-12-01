@@ -1,40 +1,94 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { env } from "../../config/env.js";
+import {
+  clearSessionCookie,
+  EMAIL_VERIFICATION_TTL_MS,
+  ensureCsrfToken,
+  findSession,
+  hashToken,
+  lockRemainingSeconds,
+  PASSWORD_RESET_TTL_MS,
+  randomToken,
+  sessionDays,
+  sessionTokenFromRequest,
+  setSessionCookie
+} from "../../lib/auth.js";
 import { resolveUser } from "../../lib/identity.js";
+import { mailConfigured, sendPasswordResetEmail, sendVerificationEmail } from "../../lib/mailer.js";
 import { prisma } from "../../lib/prisma.js";
+import { recordAuthEvent } from "./auth-audit.js";
+import { consumeAuthToken, createAuthToken } from "./auth-tokens.js";
 
 const scrypt = promisify(scryptCallback);
-const credentialsSchema = z.object({
-  email: z.string().trim().email().max(191).transform((value) => value.toLowerCase()),
-  password: z.string().min(8).max(128),
+
+const emailSchema = z.string().trim().email().max(191).transform((value) => value.toLowerCase());
+const passwordSchema = z.string().min(10).max(128);
+const registerSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
   name: z.string().trim().min(1).max(80).optional(),
   rememberMe: z.boolean().optional()
 });
-const loginSchema = credentialsSchema.omit({ name: true });
-const changePasswordSchema = z.object({
-  currentPassword: z.string().min(8).max(128),
-  newPassword: z.string().min(8).max(128)
+const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+  rememberMe: z.boolean().optional()
 });
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: passwordSchema
+});
+const forgotPasswordSchema = z.object({ email: emailSchema });
+const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20).max(256),
+  newPassword: passwordSchema
+});
+const tokenSchema = z.object({ token: z.string().trim().min(20).max(256) });
 
 const registerLimit = env.NODE_ENV === "test" ? 1_000 : 5;
 const loginLimit = env.NODE_ENV === "test" ? 1_000 : 10;
 const passwordLimit = env.NODE_ENV === "test" ? 1_000 : 10;
+const forgotLimit = env.NODE_ENV === "test" ? 1_000 : 5;
+const verifyLimit = env.NODE_ENV === "test" ? 1_000 : 10;
+
+const weakPasswords = new Set([
+  "1234567890",
+  "12345678910",
+  "password1234",
+  "qwertyuiop",
+  "qwerty12345",
+  "1111111111",
+  "admin12345",
+  "letmein12345",
+  "iloveyou123"
+]);
+const dummyPasswordHash = hashPassword(randomToken());
 
 export async function authRoutes(app: FastifyInstance) {
   app.post(
     "/auth/register",
     { config: { rateLimit: { max: registerLimit, timeWindow: "1 minute" } } },
     async (request, reply) => {
-      const parsed = credentialsSchema.safeParse(request.body);
+      const parsed = registerSchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.code(400).send({ error: "请输入有效邮箱，密码至少需要 8 位。" });
+        return reply.code(400).send({ error: "请输入有效邮箱，密码至少需要 10 位。" });
       }
+      const passwordError = checkPassword(parsed.data.password, parsed.data.email);
+      if (passwordError) return reply.code(400).send({ error: passwordError });
+
       if (await prisma.user.findUnique({ where: { email: parsed.data.email } })) {
+        await recordAuthEvent(request, {
+          event: "register",
+          success: false,
+          email: parsed.data.email,
+          metadata: { reason: "email_exists" }
+        });
         return reply.code(409).send({ error: "该邮箱已经注册。" });
       }
+
       const user = await prisma.user.create({
         data: {
           email: parsed.data.email,
@@ -43,7 +97,21 @@ export async function authRoutes(app: FastifyInstance) {
         }
       });
       await mergeGuestWorkspace(request.headers["x-user-id"], user.id);
-      return reply.code(201).send(await createSession(user, parsed.data.rememberMe ?? true));
+      await createSession(request, reply, user, parsed.data.rememberMe ?? true);
+      await recordAuthEvent(request, {
+        event: "register",
+        success: true,
+        userId: user.id,
+        email: user.email
+      });
+
+      const verification = await issueVerificationEmail(user, false);
+      return reply.code(201).send({
+        user: publicUser(user),
+        authenticated: true,
+        emailSent: verification.sent,
+        ...devTokenPayload(verification.token)
+      });
     }
   );
 
@@ -55,26 +123,103 @@ export async function authRoutes(app: FastifyInstance) {
       if (!parsed.success) {
         return reply.code(400).send({ error: "邮箱或密码格式无效。" });
       }
+
       const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-      if (!user?.passwordHash || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+      const remaining = lockRemainingSeconds(user?.lockedUntil ?? null);
+      if (user && remaining > 0) {
+        await recordAuthEvent(request, {
+          event: "login_locked",
+          success: false,
+          userId: user.id,
+          email: user.email,
+          metadata: { retryAfterSeconds: remaining }
+        });
+        reply.header("retry-after", String(remaining));
+        return reply.code(429).send({ error: "登录尝试次数过多，请稍后再试。" });
+      }
+
+      const valid = user?.passwordHash
+        ? await verifyPassword(parsed.data.password, user.passwordHash)
+        : await verifyPassword(parsed.data.password, await dummyPasswordHash);
+
+      if (!user || !valid) {
+        if (user) {
+          const attempts = user.failedLoginAttempts + 1;
+          const shouldLock = attempts >= env.AUTH_MAX_FAILED_ATTEMPTS;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              failedLoginAttempts: shouldLock ? 0 : attempts,
+              lockedUntil: shouldLock
+                ? new Date(Date.now() + env.AUTH_LOCK_MINUTES * 60 * 1000)
+                : user.lockedUntil
+            }
+          });
+          await recordAuthEvent(request, {
+            event: shouldLock ? "login_locked" : "login_failed",
+            success: false,
+            userId: user.id,
+            email: user.email,
+            metadata: { attempts, locked: shouldLock }
+          });
+          if (shouldLock) {
+            reply.header("retry-after", String(env.AUTH_LOCK_MINUTES * 60));
+            return reply.code(429).send({ error: "登录尝试次数过多，请稍后再试。" });
+          }
+        } else {
+          await recordAuthEvent(request, {
+            event: "login_failed",
+            success: false,
+            email: parsed.data.email,
+            metadata: { reason: "invalid_credentials" }
+          });
+        }
         return reply.code(401).send({ error: "邮箱或密码不正确。" });
       }
+
+      const updated = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date()
+        }
+      });
       await mergeGuestWorkspace(request.headers["x-user-id"], user.id);
-      return createSession(user, parsed.data.rememberMe ?? true);
+      await createSession(request, reply, updated, parsed.data.rememberMe ?? true);
+      await recordAuthEvent(request, {
+        event: "login_success",
+        success: true,
+        userId: user.id,
+        email: user.email
+      });
+
+      return { user: publicUser(updated), authenticated: true };
     }
   );
 
   app.get("/auth/me", async (request, reply) => {
-    if (request.headers.authorization?.startsWith("Bearer ")) {
-      const session = await findSession(request.headers.authorization);
-      if (!session) {
-        return reply.code(401).send({ error: "登录已过期，请重新登录。" });
+    const csrfToken = ensureCsrfToken(request, reply);
+    const session = await findSession(request);
+    if (session) {
+      if (session.source === "bearer") {
+        const bearerToken = request.headers.authorization?.slice(7).trim();
+        if (bearerToken) setSessionCookie(reply, bearerToken, true);
       }
-      return { user: publicUser(session.user) };
+      return { user: publicUser(session.user), authenticated: true, csrfToken };
     }
 
-    const user = await resolveUser(request);
-    return { user: publicUser(user) };
+    if (sessionTokenFromRequest(request)) {
+      clearSessionCookie(reply);
+      return reply.code(401).send({ error: "登录已过期，请重新登录。" });
+    }
+
+    const guest = await resolveUser(request);
+    return { user: publicUser(guest), authenticated: false, csrfToken };
+  });
+
+  app.get("/auth/csrf", async (request, reply) => {
+    return { csrfToken: ensureCsrfToken(request, reply) };
   });
 
   app.patch(
@@ -86,12 +231,22 @@ export async function authRoutes(app: FastifyInstance) {
 
       const body = changePasswordSchema.safeParse(request.body);
       if (!body.success) {
-        return reply.code(400).send({ error: "新密码至少需要 8 位。" });
+        return reply.code(400).send({ error: "新密码至少需要 10 位。" });
       }
+      const passwordError = checkPassword(body.data.newPassword, session.user.email);
+      if (passwordError) return reply.code(400).send({ error: passwordError });
+
       if (
         !session.user.passwordHash ||
         !(await verifyPassword(body.data.currentPassword, session.user.passwordHash))
       ) {
+        await recordAuthEvent(request, {
+          event: "password_change",
+          success: false,
+          userId: session.user.id,
+          email: session.user.email,
+          metadata: { reason: "wrong_current_password" }
+        });
         return reply.code(401).send({ error: "当前密码不正确。" });
       }
       if (body.data.currentPassword === body.data.newPassword) {
@@ -99,51 +254,295 @@ export async function authRoutes(app: FastifyInstance) {
       }
 
       const passwordHash = await hashPassword(body.data.newPassword);
-      await prisma.$transaction([
-        prisma.user.update({
+      const updated = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.update({
           where: { id: session.user.id },
-          data: { passwordHash }
-        }),
-        prisma.userSession.deleteMany({ where: { userId: session.user.id } })
-      ]);
+          data: {
+            passwordHash,
+            failedLoginAttempts: 0,
+            lockedUntil: null
+          }
+        });
+        await tx.userSession.deleteMany({ where: { userId: user.id } });
+        return user;
+      });
 
-      return createSession(session.user, true);
+      await createSession(request, reply, updated, true);
+      await recordAuthEvent(request, {
+        event: "password_change",
+        success: true,
+        userId: updated.id,
+        email: updated.email
+      });
+      return { user: publicUser(updated), authenticated: true };
     }
   );
+
+  app.post(
+    "/auth/password/forgot",
+    { config: { rateLimit: { max: forgotLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const parsed = forgotPasswordSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "请输入有效邮箱。" });
+      }
+
+      const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+      let devToken: string | undefined;
+      if (user) {
+        const token = await createAuthToken(user.id, "password_reset", PASSWORD_RESET_TTL_MS);
+        devToken = token;
+        await sendPasswordResetEmail({ email: user.email!, name: user.name }, token).catch(() => undefined);
+      }
+      await recordAuthEvent(request, {
+        event: "password_reset_request",
+        success: Boolean(user),
+        userId: user?.id,
+        email: parsed.data.email
+      });
+
+      // Always return the same response to avoid disclosing whether the email exists.
+      return {
+        ok: true,
+        ...devTokenPayload(devToken)
+      };
+    }
+  );
+
+  app.post(
+    "/auth/password/reset",
+    { config: { rateLimit: { max: verifyLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const parsed = resetPasswordSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "链接无效或新密码不符合要求。" });
+      }
+      const passwordError = checkPassword(parsed.data.newPassword);
+      if (passwordError) return reply.code(400).send({ error: passwordError });
+
+      const user = await consumeAuthToken(parsed.data.token, "password_reset");
+      if (!user) {
+        return reply.code(400).send({ error: "链接无效或已过期，请重新申请。" });
+      }
+
+      const passwordHash = await hashPassword(parsed.data.newPassword);
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash,
+            failedLoginAttempts: 0,
+            lockedUntil: null
+          }
+        }),
+        prisma.userSession.deleteMany({ where: { userId: user.id } })
+      ]);
+      clearSessionCookie(reply);
+      await recordAuthEvent(request, {
+        event: "password_reset",
+        success: true,
+        userId: user.id,
+        email: user.email
+      });
+      return reply.code(204).send();
+    }
+  );
+
+  app.post(
+    "/auth/email/verification",
+    { config: { rateLimit: { max: forgotLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const session = await requireSession(request, reply);
+      if (!session) return;
+      if (session.user.emailVerified) {
+        return { sent: false, alreadyVerified: true };
+      }
+      if (!session.user.email) {
+        return reply.code(400).send({ error: "当前账号没有邮箱。" });
+      }
+
+      const result = await issueVerificationEmail(session.user);
+      await recordAuthEvent(request, {
+        event: "email_verify_request",
+        success: result.sent || Boolean(result.token),
+        userId: session.user.id,
+        email: session.user.email,
+        metadata: { mailConfigured: mailConfigured() }
+      });
+      if (!result.sent && !devTokensEnabled()) {
+        return reply.code(503).send({ error: "邮件服务未配置，请联系管理员。" });
+      }
+      return { sent: result.sent, ...devTokenPayload(result.token) };
+    }
+  );
+
+  app.post(
+    "/auth/email/verify",
+    { config: { rateLimit: { max: verifyLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const parsed = tokenSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "链接无效或已过期。" });
+      }
+      const user = await consumeAuthToken(parsed.data.token, "email_verify");
+      if (!user) {
+        return reply.code(400).send({ error: "链接无效或已过期。" });
+      }
+      const updated = await prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerified: true, emailVerifiedAt: new Date() }
+      });
+      await recordAuthEvent(request, {
+        event: "email_verified",
+        success: true,
+        userId: updated.id,
+        email: updated.email
+      });
+      return { verified: true, user: publicUser(updated) };
+    }
+  );
+
+  app.get("/auth/sessions", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+    const sessions = await prisma.userSession.findMany({
+      where: { userId: session.user.id, expiresAt: { gt: new Date() } },
+      orderBy: { lastUsedAt: "desc" },
+      select: {
+        id: true,
+        createdAt: true,
+        lastUsedAt: true,
+        expiresAt: true,
+        ipAddress: true,
+        userAgent: true
+      }
+    });
+    return {
+      sessions: sessions.map((item) => ({
+        ...item,
+        current: item.id === session.id
+      }))
+    };
+  });
+
+  app.delete("/auth/sessions/:id", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+    const id = z.string().min(1).max(191).safeParse((request.params as { id?: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "会话参数无效。" });
+
+    const removed = await prisma.userSession.deleteMany({
+      where: { id: id.data, userId: session.user.id }
+    });
+    if (removed.count === 0) return reply.code(404).send({ error: "会话不存在。" });
+    if (id.data === session.id) clearSessionCookie(reply);
+    await recordAuthEvent(request, {
+      event: "session_revoked",
+      success: true,
+      userId: session.user.id,
+      email: session.user.email,
+      metadata: { current: id.data === session.id }
+    });
+    return reply.code(204).send();
+  });
 
   app.delete("/auth/sessions", async (request, reply) => {
     const session = await requireSession(request, reply);
     if (!session) return;
     await prisma.userSession.deleteMany({ where: { userId: session.user.id } });
+    clearSessionCookie(reply);
+    await recordAuthEvent(request, {
+      event: "logout_all",
+      success: true,
+      userId: session.user.id,
+      email: session.user.email
+    });
     return reply.code(204).send();
   });
 
   app.delete("/auth/session", async (request, reply) => {
-    const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
-    if (token) {
-      await prisma.userSession.deleteMany({ where: { tokenHash: hashToken(token) } });
+    const session = await findSession(request);
+    if (session) {
+      await prisma.userSession.deleteMany({ where: { id: session.id } });
+      await recordAuthEvent(request, {
+        event: "logout",
+        success: true,
+        userId: session.user.id,
+        email: session.user.email
+      });
     }
+    clearSessionCookie(reply);
     return reply.code(204).send();
+  });
+
+  app.get("/auth/audit", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+    const logs = await prisma.authAuditLog.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        event: true,
+        success: true,
+        ipAddress: true,
+        userAgent: true,
+        createdAt: true
+      }
+    });
+    return { logs };
   });
 }
 
-async function findSession(authorization: string | undefined) {
-  if (!authorization?.startsWith("Bearer ")) return null;
-  const token = authorization.slice(7).trim();
-  if (!token) return null;
+async function issueVerificationEmail(
+  user: { id: string; email: string | null; name: string | null },
+  waitForSend = true
+) {
+  if (!user.email) return { sent: false, token: undefined };
+  const token = await createAuthToken(user.id, "email_verify", EMAIL_VERIFICATION_TTL_MS);
+  const sending = sendVerificationEmail({ email: user.email, name: user.name }, token)
+    .then((result) => result.sent)
+    .catch(() => false);
+  if (!waitForSend) {
+    void sending;
+    return { sent: mailConfigured(), token };
+  }
+  return { sent: await sending, token };
+}
 
-  return prisma.userSession.findFirst({
-    where: {
+function devTokensEnabled() {
+  return env.AUTH_DEV_EXPOSE_TOKENS && env.NODE_ENV !== "production";
+}
+
+function devTokenPayload(token: string | undefined) {
+  return devTokensEnabled() && token ? { devToken: token } : {};
+}
+
+async function createSession(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  user: { id: string; name: string | null; email: string | null; emailVerified?: boolean },
+  rememberMe: boolean
+) {
+  const token = randomToken();
+  const userAgent = request.headers["user-agent"];
+  await prisma.userSession.create({
+    data: {
+      userId: user.id,
       tokenHash: hashToken(token),
-      expiresAt: { gt: new Date() }
-    },
-    include: { user: true }
+      expiresAt: new Date(Date.now() + sessionDays(rememberMe) * 24 * 60 * 60 * 1000),
+      ipAddress: request.ip.slice(0, 64),
+      userAgent: (Array.isArray(userAgent) ? userAgent[0] : userAgent)?.slice(0, 255) ?? null
+    }
   });
+  setSessionCookie(reply, token, rememberMe);
 }
 
 async function requireSession(request: FastifyRequest, reply: FastifyReply) {
-  const session = await findSession(request.headers.authorization);
+  const session = await findSession(request);
   if (!session) {
+    clearSessionCookie(reply);
     reply.code(401).send({ error: "请先登录。" });
     return null;
   }
@@ -164,28 +563,32 @@ async function verifyPassword(password: string, stored: string) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-async function createSession(
-  user: { id: string; name: string | null; email: string | null },
-  rememberMe: boolean
-) {
-  const token = randomBytes(32).toString("base64url");
-  const days = rememberMe ? 30 : 1;
-  await prisma.userSession.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000)
+function checkPassword(password: string, email?: string | null) {
+  if (password.length < 10) return "密码至少需要 10 位。";
+  if (new Set(password).size < 4) return "密码过于简单，请使用更多不同字符。";
+  const lowered = password.toLowerCase();
+  if (weakPasswords.has(lowered)) return "密码过于常见，请换一个更安全的密码。";
+  if (email) {
+    const localPart = email.split("@")[0]?.toLowerCase();
+    if (localPart && localPart.length >= 3 && lowered.includes(localPart)) {
+      return "密码不能包含邮箱地址。";
     }
-  });
-  return { token, user: publicUser(user) };
+  }
+  return "";
 }
 
-function hashToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-function publicUser(user: { id: string; name: string | null; email: string | null }) {
-  return { id: user.id, name: user.name, email: user.email };
+function publicUser(user: {
+  id: string;
+  name: string | null;
+  email: string | null;
+  emailVerified?: boolean;
+}) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    emailVerified: Boolean(user.emailVerified)
+  };
 }
 
 async function mergeGuestWorkspace(rawGuestId: string | string[] | undefined, userId: string) {

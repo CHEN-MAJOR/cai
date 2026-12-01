@@ -1,12 +1,60 @@
 # Database
 
-The first schema keeps the core chat loop small.
+数据库使用 MySQL + Prisma，覆盖账号、会话、消息、知识库、工具调用、认证会话和安全审计。
 
 ## Tables
 
 ### User
 
-Reserved for login and multi-user isolation.
+账号信息。
+
+- `id`
+- `name`
+- `email`: 唯一邮箱
+- `passwordHash`: scrypt 哈希
+- `emailVerified` / `emailVerifiedAt`: 邮箱验证状态
+- `failedLoginAttempts` / `lockedUntil`: 登录失败计数和临时锁定
+- `lastLoginAt`
+- `createdAt` / `updatedAt`
+
+### UserSession
+
+登录会话。
+
+- `id`
+- `userId`
+- `tokenHash`: 会话 token 的 SHA-256 哈希
+- `expiresAt`
+- `lastUsedAt`
+- `ipAddress`
+- `userAgent`
+- `createdAt`
+
+### AuthToken
+
+邮箱验证和密码重置的一次性 token。
+
+- `id`
+- `userId`
+- `type`: `email_verify` 或 `password_reset`
+- `tokenHash`
+- `expiresAt`
+- `usedAt`
+- `createdAt`
+
+### AuthAuditLog
+
+认证安全审计日志。
+
+- `id`
+- `userId`: 用户删除后置空
+- `email`
+- `event`: 注册、登录、改密、重置密码、验证邮箱、撤销设备等
+- `success`
+- `ipAddress`
+- `userAgent`
+- `metadata`: 不含密码或 token 的附加信息
+- `createdAt`
 
 ### Conversation
 

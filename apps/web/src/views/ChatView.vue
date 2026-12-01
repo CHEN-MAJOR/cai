@@ -28,7 +28,7 @@ import {
 } from "../utils/visualPresets";
 import {
   createGroup, createPrompt, deleteAttachment, deleteGroup, deletePrompt, fetchGroups, fetchPrompts,
-  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, hasAuthToken, testAiConnection, type AuthUser
+  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, verifyEmail, testAiConnection, type AuthUser
 } from "../services/api";
 
 const themeOptions = ["light", "dark", "system"] as const;
@@ -119,6 +119,9 @@ const isUsageOpen = ref(false);
 const isKnowledgeOpen = ref(false);
 const isCommandPaletteOpen = ref(false);
 const currentUser = ref<AuthUser | null>(null);
+const pendingResetToken = ref<string | null>(null);
+const authNotice = ref("");
+const authNoticeError = ref(false);
 const workspaceTab = ref<"groups" | "prompts">("groups");
 const showScrollButton = ref(false);
 const shouldAutoScroll = ref(true);
@@ -228,14 +231,58 @@ const activeVisualPresetId = computed(() => {
   return lastAppliedPreset?.id ?? matchingPresets[0]?.id ?? null;
 });
 
+async function initializeAuth() {
+  const params = new URLSearchParams(window.location.search);
+  const verifyToken = params.get("verify");
+  const resetToken = params.get("reset");
+
+  try {
+    const auth = await fetchCurrentUser();
+    currentUser.value = auth.authenticated ? auth.user : null;
+  } catch {
+    currentUser.value = null;
+  }
+
+  if (verifyToken) {
+    try {
+      const result = await verifyEmail(verifyToken);
+      if (currentUser.value) currentUser.value = result.user;
+      showAuthNotice("邮箱验证成功，账号安全状态已更新。");
+    } catch (reason) {
+      showAuthNotice(reason instanceof Error ? reason.message : "验证链接无效或已过期。", true);
+    }
+    removeQueryParams("verify");
+  }
+
+  if (resetToken) {
+    pendingResetToken.value = resetToken;
+    isAccountOpen.value = true;
+    removeQueryParams("reset");
+  }
+}
+
+function showAuthNotice(message: string, isError = false) {
+  authNotice.value = message;
+  authNoticeError.value = isError;
+  window.setTimeout(() => {
+    if (authNotice.value === message) authNotice.value = "";
+  }, 8000);
+}
+
+function removeQueryParams(...keys: string[]) {
+  const url = new URL(window.location.href);
+  for (const key of keys) url.searchParams.delete(key);
+  window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
 onMounted(async () => {
   draft.value = readLocalPreference("cai-draft") || "";
   window.addEventListener("keydown", handleGlobalShortcut);
   window.addEventListener("storage", handlePreferenceStorageChange);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.addEventListener("change", applyPreferences);
+  await initializeAuth();
   await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), chatStore.loadKnowledgeBases(), chatStore.loadWebSearchStatus(), loadWorkspace()]);
-  if (hasAuthToken()) currentUser.value = await fetchCurrentUser().catch(() => null);
   await nextTick();
   scrollToBottom(false);
 });
@@ -676,6 +723,7 @@ function openWorkspace(tab: "groups" | "prompts") {
 }
 async function handleAccountChanged(user: AuthUser | null) {
   currentUser.value = user;
+  pendingResetToken.value = null;
   chatStore.startNewConversation();
   await Promise.all([chatStore.loadConversations(), loadWorkspace()]);
 }
@@ -985,6 +1033,7 @@ async function confirmDelete() {
       </div>
       <Transition name="notice"><button v-if="showScrollButton" class="scroll-bottom-button" type="button" title="回到底部" @click="scrollToBottom()"><ArrowDown :size="18" /></button></Transition>
       <div class="composer-area">
+        <Transition name="notice"><div v-if="authNotice" class="auth-notice" :class="{ error: authNoticeError }" role="status"><CircleAlert v-if="authNoticeError" :size="17" /><Check v-else :size="17" /><span>{{ authNotice }}</span><button type="button" aria-label="关闭提示" @click="authNotice = ''"><X :size="16" /></button></div></Transition>
         <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
         <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
         <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id"><Paperclip :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
@@ -1052,7 +1101,7 @@ async function confirmDelete() {
     </Transition>
 
     <CommandPalette :open="isCommandPaletteOpen" :conversations="chatStore.conversations" :prompts="cloudPrompts" :current-theme="theme" @close="isCommandPaletteOpen = false" @new-chat="startFromCommand" @select-conversation="selectConversationFromCommand" @use-prompt="usePromptFromCommand" @open-workspace="isCommandPaletteOpen = false; openWorkspace('prompts')" @open-settings="isCommandPaletteOpen = false; isSettingsOpen = true" @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')" />
-    <AccountDialog :open="isAccountOpen" :user="currentUser" @close="isAccountOpen = false" @changed="handleAccountChanged" />
+    <AccountDialog :open="isAccountOpen" :user="currentUser" :reset-token="pendingResetToken" @close="isAccountOpen = false" @reset-consumed="pendingResetToken = null" @changed="handleAccountChanged" />
     <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
     <KnowledgeLibrary :open="isKnowledgeOpen" :knowledge-bases="chatStore.knowledgeBases" :selected-id="chatStore.selectedKnowledgeBaseId" @close="isKnowledgeOpen = false" @select="handleKnowledgeSelect" @changed="handleKnowledgeChanged" />
 

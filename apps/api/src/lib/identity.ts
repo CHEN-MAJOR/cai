@@ -1,19 +1,19 @@
 import type { FastifyRequest } from "fastify";
 import { prisma } from "./prisma.js";
-import { createHash } from "node:crypto";
+import { findSession, sessionTokenFromRequest } from "./auth.js";
+import { httpError } from "./http.js";
 
 export const fallbackUserId = "local-workspace-user";
 
 export async function resolveUser(request: FastifyRequest) {
-  const authorization = request.headers.authorization;
-  if (authorization?.startsWith("Bearer ")) {
-    const tokenHash = createHash("sha256").update(authorization.slice(7)).digest("hex");
-    const session = await prisma.userSession.findFirst({
-      where: { tokenHash, expiresAt: { gt: new Date() } },
-      include: { user: true }
-    });
-    if (session) return session.user;
+  const session = await findSession(request);
+  if (session) return session.user;
+
+  // A presented but invalid session must not silently downgrade to a guest workspace.
+  if (sessionTokenFromRequest(request)) {
+    throw httpError(401, "登录已过期，请重新登录。");
   }
+
   const rawHeader = request.headers["x-user-id"];
   const userId = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim() || fallbackUserId;
   const user = await prisma.user.upsert({

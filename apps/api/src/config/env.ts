@@ -43,6 +43,14 @@ const booleanValue = z.preprocess((value) => {
   }
   return value;
 }, z.boolean());
+const optionalBoolean = z.preprocess((value) => {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    return value.trim().toLowerCase() === "true" || value.trim() === "1";
+  }
+  return value;
+}, z.boolean().optional());
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -50,7 +58,20 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   WEB_ORIGIN: z.string().default("http://localhost:5173"),
+  APP_PUBLIC_URL: z.string().default("http://localhost:5173"),
   TRUST_PROXY: booleanValue.default(false),
+  AUTH_COOKIE_SECURE: optionalBoolean,
+  AUTH_SESSION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  AUTH_SESSION_SHORT_DAYS: z.coerce.number().int().min(1).max(30).default(1),
+  AUTH_MAX_FAILED_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
+  AUTH_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  AUTH_DEV_EXPOSE_TOKENS: booleanValue.default(false),
+  SMTP_HOST: optionalString,
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+  SMTP_SECURE: booleanValue.default(false),
+  SMTP_USER: optionalString,
+  SMTP_PASS: optionalString,
+  MAIL_FROM: optionalString,
   DATABASE_URL: z.string().optional(),
   AI_PROVIDER: z
     .enum([

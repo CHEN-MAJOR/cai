@@ -8,6 +8,8 @@
 - 注册：5 次/分钟
 - 登录：10 次/分钟
 - 修改密码：10 次/分钟
+- 找回密码 / 发送验证邮件：5 次/分钟
+- 邮箱验证 / 重置密码：10 次/分钟
 - 聊天：30 次/分钟
 - 上传附件：20 次/分钟
 - 模型连接测试：10 次/分钟
@@ -29,10 +31,64 @@ TRUST_PROXY=true
 ## 登录会话
 
 - 勾选“保持登录”时会话有效期为 30 天，不勾选为 1 天
+- 会话令牌保存在 `HttpOnly + SameSite=Lax` Cookie 中，前端 JavaScript 无法读取
+- 生产环境默认使用 `Secure` Cookie，要求站点通过 HTTPS 访问
 - 每个设备登录后都有独立会话，数据库只保存 token 的 SHA-256 哈希
-- 修改密码会删除该账号的全部旧会话，并返回一个新的登录 token
+- 账户面板可以查看登录设备、最近使用时间、IP 和浏览器，并单独撤销某个设备
+- 修改密码会删除该账号的全部旧会话，并签发新的会话 Cookie
 - “退出所有设备”会删除该账号的全部会话
 - 会话过期或已失效时，`/api/auth/me` 等需要登录的接口返回 `401`
+
+### CSRF 与会话安全
+
+- 所有 `POST`、`PATCH`、`DELETE` 请求都会校验 `Origin` / `Referer`
+- 存在登录 Cookie 时，还必须携带与 `cai_csrf` Cookie 匹配的 `x-csrf-token` 请求头
+- 登录和注册接口也有来源校验，防止登录 CSRF
+- 认证接口统一返回 `Cache-Control: no-store`
+
+### 登录锁定
+
+- 密码至少 10 位，拒绝常见弱密码和包含邮箱地址的密码
+- 默认连续失败 5 次后锁定 15 分钟
+- 锁定按账号生效，同时保留按 IP 的接口限流
+- 锁定期间返回 `429` 和 `Retry-After`
+- 登录成功后会清零失败次数
+
+```env
+AUTH_MAX_FAILED_ATTEMPTS=5
+AUTH_LOCK_MINUTES=15
+```
+
+### 审计日志
+
+认证相关事件会写入 `AuthAuditLog` 表，包括：
+
+- 注册、登录成功、登录失败、登录锁定
+- 退出登录、退出所有设备、撤销设备
+- 修改密码、申请重置密码、重置密码
+- 发送验证邮件、完成邮箱验证
+
+账户面板可以查看最近 30 条安全活动。日志不记录密码、会话 token 或邮件 token。
+
+### 邮箱验证与找回密码
+
+需要配置 SMTP：
+
+```env
+APP_PUBLIC_URL="https://cai.example.com"
+SMTP_HOST="smtp.example.com"
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=""
+SMTP_PASS=""
+MAIL_FROM="CAI <no-reply@example.com>"
+```
+
+- 验证链接有效期 24 小时
+- 重置链接有效期 1 小时，只能使用一次
+- 重置成功后撤销全部会话
+- 未配置 SMTP 时，注册和登录仍可用，但邮箱验证和找回密码不可用
+- `AUTH_DEV_EXPOSE_TOKENS=true` 只允许在测试环境使用
 
 ## 上传校验
 

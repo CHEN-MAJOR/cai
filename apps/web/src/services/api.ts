@@ -14,10 +14,34 @@ const API_BASE_URL = (configuredApiBaseUrl || (
     : "http://localhost:4000"
 )).replace(/\/+$/, "");
 const clientIdKey = "cai-client-id";
-const tokenKey = "cai-auth-token";
+const legacyTokenKey = "cai-auth-token";
 const volatileStorage = new Map<string, string | null>();
+const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+let csrfToken: string | null = null;
 
-export interface AuthUser { id: string; name: string | null; email: string | null }
+export interface AuthUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  emailVerified: boolean;
+}
+export interface AuthSessionSummary {
+  id: string;
+  current: boolean;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+export interface AuthAuditEntry {
+  id: string;
+  event: string;
+  success: boolean;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+}
 
 function readStorage(key: string) {
   if (volatileStorage.has(key)) return volatileStorage.get(key) ?? null;
@@ -55,16 +79,46 @@ function clientId() {
 }
 function headers(json = false) {
   const result: Record<string, string> = { "x-user-id": clientId() };
-  const token = readStorage(tokenKey);
-  if (token) result.Authorization = `Bearer ${token}`;
+  const legacyToken = readStorage(legacyTokenKey);
+  if (legacyToken) result.Authorization = `Bearer ${legacyToken}`;
   if (json) result["Content-Type"] = "application/json";
   return result;
 }
-async function apiFetch(path: string, init: RequestInit = {}) {
+async function ensureCsrfToken() {
+  if (csrfToken) return csrfToken;
+  const response = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
+    credentials: "include",
+    headers: { "x-user-id": clientId() }
+  });
+  if (!response.ok) return "";
+  const payload = await response.json() as { csrfToken?: string };
+  csrfToken = payload.csrfToken ?? "";
+  return csrfToken;
+}
+async function apiFetch(path: string, init: RequestInit = {}, retryCsrf = true) {
+  const method = (init.method ?? "GET").toUpperCase();
+  const unsafe = unsafeMethods.has(method);
+  if (unsafe) await ensureCsrfToken();
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { ...headers(Boolean(init.body && !(init.body instanceof FormData))), ...(init.headers ?? {}) }
+    credentials: "include",
+    headers: {
+      ...headers(Boolean(init.body && !(init.body instanceof FormData))),
+      ...(unsafe && csrfToken ? { "x-csrf-token": csrfToken } : {}),
+      ...(init.headers ?? {})
+    }
   });
+
+  if (response.status === 403 && unsafe && retryCsrf) {
+    const body = await response.clone().text();
+    if (body.includes("请求校验失败")) {
+      csrfToken = null;
+      await ensureCsrfToken();
+      return apiFetch(path, init, false);
+    }
+  }
+
   await ensureOk(response);
   return response;
 }
@@ -211,16 +265,19 @@ export async function login(input: { email: string; password: string; rememberMe
 }
 async function authenticate(path: string, input: object) {
   const response = await apiFetch(path, { method: "POST", body: JSON.stringify(input) });
-  const payload = await response.json() as { token: string; user: AuthUser };
-  writeStorage(tokenKey, payload.token);
+  const payload = await response.json() as { user: AuthUser };
+  removeStorage(legacyTokenKey);
   return payload.user;
 }
 export async function fetchCurrentUser() {
   try {
     const response = await apiFetch("/api/auth/me");
-    return ((await response.json()) as { user: AuthUser }).user;
+    const payload = await response.json() as { user: AuthUser; authenticated: boolean; csrfToken?: string };
+    if (payload.csrfToken) csrfToken = payload.csrfToken;
+    removeStorage(legacyTokenKey);
+    return { user: payload.user, authenticated: payload.authenticated };
   } catch (error) {
-    if ((error as { status?: number }).status === 401) removeStorage(tokenKey);
+    if ((error as { status?: number }).status === 401) removeStorage(legacyTokenKey);
     throw error;
   }
 }
@@ -229,30 +286,80 @@ export async function changePassword(input: { currentPassword: string; newPasswo
     method: "PATCH",
     body: JSON.stringify(input)
   });
-  const payload = await response.json() as { token: string; user: AuthUser };
-  writeStorage(tokenKey, payload.token);
-  return payload.user;
+  return ((await response.json()) as { user: AuthUser }).user;
+}
+export async function requestEmailVerification() {
+  const response = await apiFetch("/api/auth/email/verification", { method: "POST" });
+  return (await response.json()) as { sent: boolean; alreadyVerified?: boolean; devToken?: string };
+}
+export async function verifyEmail(token: string) {
+  const response = await apiFetch("/api/auth/email/verify", {
+    method: "POST",
+    body: JSON.stringify({ token })
+  });
+  return (await response.json()) as { verified: boolean; user: AuthUser };
+}
+export async function requestPasswordReset(email: string) {
+  const response = await apiFetch("/api/auth/password/forgot", {
+    method: "POST",
+    body: JSON.stringify({ email })
+  });
+  return (await response.json()) as { ok: boolean; devToken?: string };
+}
+export async function resetPassword(token: string, newPassword: string) {
+  await apiFetch("/api/auth/password/reset", {
+    method: "POST",
+    body: JSON.stringify({ token, newPassword })
+  });
+}
+export async function fetchAuthSessions() {
+  const response = await apiFetch("/api/auth/sessions");
+  return ((await response.json()) as { sessions: AuthSessionSummary[] }).sessions;
+}
+export async function revokeAuthSession(id: string) {
+  await apiFetch(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export async function fetchAuthAudit() {
+  const response = await apiFetch("/api/auth/audit");
+  return ((await response.json()) as { logs: AuthAuditEntry[] }).logs;
 }
 export async function logout() {
   try {
     await apiFetch("/api/auth/session", { method: "DELETE" });
   } finally {
-    removeStorage(tokenKey);
+    removeStorage(legacyTokenKey);
   }
 }
 export async function logoutAllSessions() {
   try {
     await apiFetch("/api/auth/sessions", { method: "DELETE" });
   } finally {
-    removeStorage(tokenKey);
+    removeStorage(legacyTokenKey);
   }
 }
-export function hasAuthToken() { return Boolean(readStorage(tokenKey)); }
 
 export async function streamChat(request: ChatStreamRequest, onEvent: (event: ChatStreamEvent) => void, signal?: AbortSignal) {
-  const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
-    method: "POST", headers: headers(true), body: JSON.stringify(request), signal
+  const buildRequest = () => ({
+    method: "POST",
+    credentials: "include" as const,
+    headers: {
+      ...headers(true),
+      ...(csrfToken ? { "x-csrf-token": csrfToken } : {})
+    },
+    body: JSON.stringify(request),
+    signal
   });
+
+  await ensureCsrfToken();
+  let response = await fetch(`${API_BASE_URL}/api/chat/stream`, buildRequest());
+  if (response.status === 403) {
+    const body = await response.clone().text();
+    if (body.includes("请求校验失败")) {
+      csrfToken = null;
+      await ensureCsrfToken();
+      response = await fetch(`${API_BASE_URL}/api/chat/stream`, buildRequest());
+    }
+  }
   await ensureOk(response);
   if (!response.body) throw new Error("当前浏览器不支持流式响应。" );
   const reader = response.body.getReader();

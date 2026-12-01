@@ -16,6 +16,24 @@ import { buildToolDefinitions, executeTool } from "../src/modules/tools/tools.js
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
+type TestCookie = { name: string; value: string };
+function cookieValue(response: { cookies?: TestCookie[] }, name: string) {
+  return (response.cookies ?? []).find((cookie) => cookie.name === name)?.value ?? "";
+}
+async function csrfPair() {
+  const response = await app.inject({ method: "GET", url: "/api/auth/csrf" });
+  return {
+    token: response.json().csrfToken as string,
+    cookie: cookieValue(response, "cai_csrf")
+  };
+}
+function authHeaders(session: string, csrf: { token: string; cookie: string }) {
+  return {
+    cookie: `cai_session=${session}; cai_csrf=${csrf.cookie}`,
+    "x-csrf-token": csrf.token
+  };
+}
+
 before(async () => {
   app = await buildApp();
 });
@@ -101,41 +119,86 @@ test("conversation CRUD and invalid model validation", async () => {
   }
 });
 
-test("register, read current user and logout", async () => {
+test("register uses an HttpOnly session cookie and enforces CSRF", async () => {
   const email = `cai-test-${Date.now()}@example.com`;
+  const password = "Cai-Test-Pass-2026";
 
   try {
     const registered = await app.inject({
       method: "POST",
       url: "/api/auth/register",
-      payload: { email, password: "password123", name: "测试用户" }
+      payload: { email, password, name: "测试用户", rememberMe: false }
     });
     assert.equal(registered.statusCode, 201);
-    const token = registered.json().token as string;
-    assert.ok(token);
+    assert.equal(registered.json().token, undefined);
+    assert.equal(registered.json().authenticated, true);
+
+    const sessionCookie = cookieValue(registered, "cai_session");
+    assert.ok(sessionCookie);
+    const rawCookie = registered.headers["set-cookie"];
+    assert.ok(String(rawCookie).includes("HttpOnly"));
+    assert.ok(String(rawCookie).includes("SameSite=Lax"));
+
+    const csrf = await csrfPair();
+    assert.ok(csrf.token);
+    assert.ok(csrf.cookie);
 
     const me = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { authorization: `Bearer ${token}` }
+      headers: { cookie: `cai_session=${sessionCookie}; cai_csrf=${csrf.cookie}` }
     });
     assert.equal(me.statusCode, 200);
     assert.equal(me.json().user.email, email);
+    assert.equal(me.json().authenticated, true);
+    assert.equal(me.json().user.emailVerified, false);
+
+    const blockedWithoutCsrf = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/session",
+      headers: { cookie: `cai_session=${sessionCookie}` }
+    });
+    assert.equal(blockedWithoutCsrf.statusCode, 403);
+
+    const blockedOrigin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { origin: "https://evil.example" },
+      payload: { email, password }
+    });
+    assert.equal(blockedOrigin.statusCode, 403);
 
     const logout = await app.inject({
       method: "DELETE",
       url: "/api/auth/session",
-      headers: { authorization: `Bearer ${token}` }
+      headers: authHeaders(sessionCookie, csrf)
     });
     assert.equal(logout.statusCode, 204);
+    assert.ok(String(logout.headers["set-cookie"]).includes("cai_session=;"));
+
+    const afterLogout = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${sessionCookie}` }
+    });
+    assert.equal(afterLogout.statusCode, 401);
   } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { email } });
   }
 });
 
+test("security headers are present on responses", async () => {
+  const response = await app.inject({ method: "GET", url: "/health" });
+  assert.equal(response.headers["x-content-type-options"], "nosniff");
+  assert.equal(response.headers["x-frame-options"], "DENY");
+  assert.ok(response.headers["referrer-policy"]);
+  assert.ok(response.headers["cross-origin-resource-policy"]);
+});
+
 test("password change rotates sessions and revokes other devices", async () => {
   const email = `cai-auth-${Date.now()}@example.com`;
-  const password = "password123";
+  const password = "Cai-Test-Pass-2026";
 
   try {
     const registered = await app.inject({
@@ -144,7 +207,7 @@ test("password change rotates sessions and revokes other devices", async () => {
       payload: { email, password, name: "认证测试", rememberMe: false }
     });
     assert.equal(registered.statusCode, 201);
-    const firstToken = registered.json().token as string;
+    const firstSession = cookieValue(registered, "cai_session");
     const userId = registered.json().user.id as string;
 
     const login = await app.inject({
@@ -153,7 +216,9 @@ test("password change rotates sessions and revokes other devices", async () => {
       payload: { email, password, rememberMe: true }
     });
     assert.equal(login.statusCode, 200);
-    const secondToken = login.json().token as string;
+    const secondSession = cookieValue(login, "cai_session");
+    assert.ok(firstSession);
+    assert.ok(secondSession);
 
     const sessions = await prisma.userSession.findMany({
       where: { userId },
@@ -165,29 +230,30 @@ test("password change rotates sessions and revokes other devices", async () => {
     assert.ok(shortLifetime <= 24 * 60 * 60 * 1000);
     assert.ok(longLifetime > 25 * 24 * 60 * 60 * 1000);
 
+    const csrf = await csrfPair();
     const wrongPassword = await app.inject({
       method: "PATCH",
       url: "/api/auth/password",
-      headers: { authorization: `Bearer ${firstToken}` },
-      payload: { currentPassword: "not-the-password", newPassword: "newpassword456" }
+      headers: authHeaders(firstSession, csrf),
+      payload: { currentPassword: "Not-The-Password-1", newPassword: "Cai-New-Pass-2026" }
     });
     assert.equal(wrongPassword.statusCode, 401);
 
     const changed = await app.inject({
       method: "PATCH",
       url: "/api/auth/password",
-      headers: { authorization: `Bearer ${firstToken}` },
-      payload: { currentPassword: password, newPassword: "newpassword456" }
+      headers: authHeaders(firstSession, csrf),
+      payload: { currentPassword: password, newPassword: "Cai-New-Pass-2026" }
     });
     assert.equal(changed.statusCode, 200);
-    const rotatedToken = changed.json().token as string;
-    assert.ok(rotatedToken);
+    const rotatedSession = cookieValue(changed, "cai_session");
+    assert.ok(rotatedSession);
 
-    for (const token of [firstToken, secondToken]) {
+    for (const session of [firstSession, secondSession]) {
       const revoked = await app.inject({
         method: "GET",
         url: "/api/auth/me",
-        headers: { authorization: `Bearer ${token}` }
+        headers: { cookie: `cai_session=${session}` }
       });
       assert.equal(revoked.statusCode, 401);
     }
@@ -195,25 +261,226 @@ test("password change rotates sessions and revokes other devices", async () => {
     const active = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { authorization: `Bearer ${rotatedToken}` }
+      headers: { cookie: `cai_session=${rotatedSession}` }
     });
     assert.equal(active.statusCode, 200);
     assert.equal(active.json().user.email, email);
 
+    const sessionList = await app.inject({
+      method: "GET",
+      url: "/api/auth/sessions",
+      headers: { cookie: `cai_session=${rotatedSession}` }
+    });
+    assert.equal(sessionList.statusCode, 200);
+    assert.equal((sessionList.json().sessions as unknown[]).length, 1);
+
     const signedOut = await app.inject({
       method: "DELETE",
       url: "/api/auth/sessions",
-      headers: { authorization: `Bearer ${rotatedToken}` }
+      headers: authHeaders(rotatedSession, csrf)
     });
     assert.equal(signedOut.statusCode, 204);
 
     const afterSignOut = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { authorization: `Bearer ${rotatedToken}` }
+      headers: { cookie: `cai_session=${rotatedSession}` }
     });
     assert.equal(afterSignOut.statusCode, 401);
   } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("account locks after repeated failed logins", async () => {
+  const email = `cai-lock-${Date.now()}@example.com`;
+  const password = "Cai-Lock-Pass-2026";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password }
+    });
+    assert.equal(registered.statusCode, 201);
+    const userId = registered.json().user.id as string;
+
+    let lastStatus = 0;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { email, password: "Wrong-Password-2026" }
+      });
+      lastStatus = failed.statusCode;
+      assert.ok([401, 429].includes(failed.statusCode));
+    }
+    assert.equal(lastStatus, 429);
+
+    const locked = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password }
+    });
+    assert.equal(locked.statusCode, 429);
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    assert.ok(user?.lockedUntil && user.lockedUntil.getTime() > Date.now());
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("email verification and password reset work end to end", async () => {
+  const email = `cai-recovery-${Date.now()}@example.com`;
+  const password = "Cai-Recovery-Pass-2026";
+  const newPassword = "Cai-Reset-Pass-2026";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password }
+    });
+    assert.equal(registered.statusCode, 201);
+    const emailToken = registered.json().devToken as string;
+    const originalSession = cookieValue(registered, "cai_session");
+    assert.ok(emailToken);
+
+    const verified = await app.inject({
+      method: "POST",
+      url: "/api/auth/email/verify",
+      payload: { token: emailToken }
+    });
+    assert.equal(verified.statusCode, 200);
+    assert.equal(verified.json().verified, true);
+
+    const me = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${originalSession}` }
+    });
+    assert.equal(me.statusCode, 200);
+    assert.equal(me.json().user.emailVerified, true);
+
+    const forgot = await app.inject({
+      method: "POST",
+      url: "/api/auth/password/forgot",
+      payload: { email }
+    });
+    assert.equal(forgot.statusCode, 200);
+    const resetToken = forgot.json().devToken as string;
+    assert.ok(resetToken);
+
+    const reset = await app.inject({
+      method: "POST",
+      url: "/api/auth/password/reset",
+      payload: { token: resetToken, newPassword }
+    });
+    assert.equal(reset.statusCode, 204);
+
+    const reused = await app.inject({
+      method: "POST",
+      url: "/api/auth/password/reset",
+      payload: { token: resetToken, newPassword }
+    });
+    assert.equal(reused.statusCode, 400);
+
+    const oldSession = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${originalSession}` }
+    });
+    assert.equal(oldSession.statusCode, 401);
+
+    const oldLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password }
+    });
+    assert.equal(oldLogin.statusCode, 401);
+
+    const newLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password: newPassword }
+    });
+    assert.equal(newLogin.statusCode, 200);
+    const newSession = cookieValue(newLogin, "cai_session");
+
+    const audit = await app.inject({
+      method: "GET",
+      url: "/api/auth/audit",
+      headers: { cookie: `cai_session=${newSession}` }
+    });
+    assert.equal(audit.statusCode, 200);
+    const events = (audit.json().logs as Array<{ event: string }>).map((entry) => entry.event);
+    assert.ok(events.includes("password_reset"));
+    assert.ok(events.includes("login_success"));
+    assert.ok(events.includes("email_verified"));
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("single device session revocation keeps the current session", async () => {
+  const email = `cai-devices-${Date.now()}@example.com`;
+  const password = "Cai-Devices-Pass-2026";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password }
+    });
+    assert.equal(registered.statusCode, 201);
+    const firstSession = cookieValue(registered, "cai_session");
+
+    const secondLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password }
+    });
+    assert.equal(secondLogin.statusCode, 200);
+    const secondSession = cookieValue(secondLogin, "cai_session");
+
+    const csrf = await csrfPair();
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/auth/sessions",
+      headers: { cookie: `cai_session=${firstSession}; cai_csrf=${csrf.cookie}` }
+    });
+    assert.equal(list.statusCode, 200);
+    const sessions = list.json().sessions as Array<{ id: string; current: boolean }>;
+    assert.equal(sessions.length, 2);
+    const other = sessions.find((session) => !session.current);
+    assert.ok(other);
+
+    const revoked = await app.inject({
+      method: "DELETE",
+      url: `/api/auth/sessions/${other!.id}`,
+      headers: authHeaders(firstSession, csrf)
+    });
+    assert.equal(revoked.statusCode, 204);
+
+    const secondMe = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${secondSession}` }
+    });
+    assert.equal(secondMe.statusCode, 401);
+
+    const firstMe = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${firstSession}` }
+    });
+    assert.equal(firstMe.statusCode, 200);
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { email } });
   }
 });
@@ -237,15 +504,16 @@ test("guest knowledge base merges into the account on register", async () => {
       method: "POST",
       url: "/api/auth/register",
       headers: guestHeaders,
-      payload: { email, password: "password123" }
+      payload: { email, password: "Cai-Merge-Pass-2026" }
     });
     assert.equal(registered.statusCode, 201);
-    const token = registered.json().token as string;
+    const session = cookieValue(registered, "cai_session");
+    assert.ok(session);
 
     const list = await app.inject({
       method: "GET",
       url: "/api/knowledge-bases",
-      headers: { authorization: `Bearer ${token}` }
+      headers: { cookie: `cai_session=${session}` }
     });
     assert.equal(list.statusCode, 200);
     assert.ok(
@@ -257,10 +525,11 @@ test("guest knowledge base merges into the account on register", async () => {
     const detail = await app.inject({
       method: "GET",
       url: `/api/knowledge-bases/${knowledgeBaseId}`,
-      headers: { authorization: `Bearer ${token}` }
+      headers: { cookie: `cai_session=${session}` }
     });
     assert.equal(detail.statusCode, 200);
   } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { OR: [{ email }, { id: guestId }] } });
   }
 });

@@ -15,49 +15,89 @@ enum MessageRole {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  name          String?        @db.VarChar(80)
-  email         String?        @unique @db.VarChar(191)
-  passwordHash  String?        @db.VarChar(255)
-  conversations Conversation[]
-  groups        ConversationGroup[]
-  prompts       PromptTemplate[]
-  attachments   Attachment[]
-  knowledgeBases KnowledgeBase[]
-  knowledgeDocuments KnowledgeDocument[]
-  sessions      UserSession[]
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id                  String              @id @default(cuid())
+  name                String?             @db.VarChar(80)
+  email               String?             @unique @db.VarChar(191)
+  passwordHash        String?             @db.VarChar(255)
+  emailVerified       Boolean             @default(false)
+  emailVerifiedAt     DateTime?
+  failedLoginAttempts Int                 @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  conversations       Conversation[]
+  groups              ConversationGroup[]
+  prompts             PromptTemplate[]
+  attachments         Attachment[]
+  knowledgeBases      KnowledgeBase[]
+  knowledgeDocuments  KnowledgeDocument[]
+  sessions            UserSession[]
+  authTokens          AuthToken[]
+  authAuditLogs       AuthAuditLog[]
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 }
 
 model UserSession {
-  id        String   @id @default(cuid())
-  userId    String
-  tokenHash String   @unique @db.VarChar(64)
-  expiresAt DateTime
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique @db.VarChar(64)
+  expiresAt  DateTime
+  lastUsedAt DateTime @default(now())
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(255)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
 
   @@index([userId])
   @@index([expiresAt])
 }
 
-model Conversation {
+model AuthToken {
   id        String    @id @default(cuid())
-  userId    String?
-  title     String    @db.VarChar(191)
-  isFavorite Boolean  @default(false)
-  isArchived Boolean  @default(false)
-  groupId    String?
-  aiProvider String?  @db.VarChar(40)
-  aiModel    String?  @db.VarChar(120)
-  knowledgeBaseId String?
-  knowledgeBase KnowledgeBase? @relation(fields: [knowledgeBaseId], references: [id], onDelete: SetNull)
-  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  group     ConversationGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  messages  Message[]
+  userId    String
+  type      String    @db.VarChar(32)
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+model AuthAuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String?  @db.VarChar(191)
+  event     String   @db.VarChar(48)
+  success   Boolean
+  ipAddress String?  @db.VarChar(64)
+  userAgent String?  @db.VarChar(255)
+  metadata  Json?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model Conversation {
+  id              String             @id @default(cuid())
+  userId          String?
+  title           String             @db.VarChar(191)
+  isFavorite      Boolean            @default(false)
+  isArchived      Boolean            @default(false)
+  groupId         String?
+  aiProvider      String?            @db.VarChar(40)
+  aiModel         String?            @db.VarChar(120)
+  knowledgeBaseId String?
+  knowledgeBase   KnowledgeBase?     @relation(fields: [knowledgeBaseId], references: [id], onDelete: SetNull)
+  user            User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  group           ConversationGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  messages        Message[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   @@index([userId])
   @@index([groupId])
@@ -67,26 +107,26 @@ model Conversation {
 }
 
 model Message {
-  id             String       @id @default(cuid())
-  conversationId String
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  role           MessageRole
-  content        String       @db.Text
-  reasoningContent String?    @db.LongText
-  aiProvider     String?      @db.VarChar(40)
-  aiModel        String?      @db.VarChar(120)
-  promptTokens   Int?
+  id               String       @id @default(cuid())
+  conversationId   String
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role             MessageRole
+  content          String       @db.Text
+  reasoningContent String?      @db.LongText
+  aiProvider       String?      @db.VarChar(40)
+  aiModel          String?      @db.VarChar(120)
+  promptTokens     Int?
   completionTokens Int?
-  totalTokens    Int?
-  citations      Json?
-  webCitations   Json?
-  toolCalls      Json?
-  parentMessageId String?
-  variantIndex   Int          @default(0)
-  parentMessage  Message?     @relation("MessageVariants", fields: [parentMessageId], references: [id], onDelete: SetNull)
-  variants       Message[]    @relation("MessageVariants")
-  attachments    Attachment[]
-  createdAt      DateTime     @default(now())
+  totalTokens      Int?
+  citations        Json?
+  webCitations     Json?
+  toolCalls        Json?
+  parentMessageId  String?
+  variantIndex     Int          @default(0)
+  parentMessage    Message?     @relation("MessageVariants", fields: [parentMessageId], references: [id], onDelete: SetNull)
+  variants         Message[]    @relation("MessageVariants")
+  attachments      Attachment[]
+  createdAt        DateTime     @default(now())
 
   @@index([conversationId, createdAt])
   @@index([parentMessageId, variantIndex])
@@ -120,69 +160,69 @@ model PromptTemplate {
 }
 
 model Attachment {
-  id          String   @id @default(cuid())
-  userId      String
-  messageId   String?
-  name        String   @db.VarChar(191)
-  mimeType    String   @db.VarChar(120)
-  size        Int
-  storagePath String   @db.VarChar(500)
-  extractedText String? @db.LongText
-  status      String   @default("READY") @db.VarChar(20)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  message     Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  userId        String
+  messageId     String?
+  name          String   @db.VarChar(191)
+  mimeType      String   @db.VarChar(120)
+  size          Int
+  storagePath   String   @db.VarChar(500)
+  extractedText String?  @db.LongText
+  status        String   @default("READY") @db.VarChar(20)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message       Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([userId, createdAt])
   @@index([messageId])
 }
 
 model KnowledgeBase {
-  id          String   @id @default(cuid())
-  userId      String
-  name        String   @db.VarChar(120)
-  description String?  @db.VarChar(500)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  documents   KnowledgeDocument[]
-  chunks      KnowledgeChunk[]
+  id            String              @id @default(cuid())
+  userId        String
+  name          String              @db.VarChar(120)
+  description   String?             @db.VarChar(500)
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents     KnowledgeDocument[]
+  chunks        KnowledgeChunk[]
   conversations Conversation[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 
   @@index([userId, updatedAt])
 }
 
 model KnowledgeDocument {
-  id              String   @id @default(cuid())
+  id              String           @id @default(cuid())
   knowledgeBaseId String
   userId          String
-  name            String   @db.VarChar(191)
-  mimeType        String   @db.VarChar(120)
+  name            String           @db.VarChar(191)
+  mimeType        String           @db.VarChar(120)
   size            Int
-  storagePath     String?  @db.VarChar(500)
-  extractedText   String?  @db.LongText
-  status          String   @default("READY") @db.VarChar(20)
-  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storagePath     String?          @db.VarChar(500)
+  extractedText   String?          @db.LongText
+  status          String           @default("READY") @db.VarChar(20)
+  knowledgeBase   KnowledgeBase    @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   chunks          KnowledgeChunk[]
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([knowledgeBaseId, createdAt])
 }
 
 model KnowledgeChunk {
-  id              String   @id @default(cuid())
+  id              String            @id @default(cuid())
   knowledgeBaseId String
   documentId      String
   chunkIndex      Int
-  content         String   @db.Text
+  content         String            @db.Text
   embedding       Json?
-  embeddingModel  String?  @db.VarChar(120)
-  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  embeddingModel  String?           @db.VarChar(120)
+  knowledgeBase   KnowledgeBase     @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
   document        KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  createdAt       DateTime @default(now())
+  createdAt       DateTime          @default(now())
 
   @@index([knowledgeBaseId])
   @@index([documentId, chunkIndex])
