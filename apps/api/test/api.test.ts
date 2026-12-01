@@ -87,6 +87,7 @@ test("conversation CRUD and invalid model validation", async () => {
     });
     assert.equal(removed.statusCode, 204);
   } finally {
+    await prisma.conversation.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   }
 });
@@ -120,6 +121,88 @@ test("register, read current user and logout", async () => {
     assert.equal(logout.statusCode, 204);
   } finally {
     await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("usage summary aggregates this week's tokens and models", async () => {
+  const userId = `test-usage-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+
+  try {
+    await prisma.user.create({
+      data: { id: userId, name: "用量统计测试用户" }
+    });
+    const conversation = await prisma.conversation.create({
+      data: { userId, title: "用量统计测试" }
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        role: "ASSISTANT",
+        content: "usage test",
+        aiProvider: "test",
+        aiModel: "test-model",
+        promptTokens: 10,
+        completionTokens: 20,
+        totalTokens: 30
+      }
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/usage",
+      headers
+    });
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      week: { assistantMessages: number; totalTokens: number };
+      allTime: { messages: number };
+      byModel: Array<{ provider: string; model: string; totalTokens: number }>;
+      byDay: Array<{ date: string }>;
+      quota: { weeklyTokenLimit: number; used: number };
+    };
+    assert.ok(body.week.assistantMessages >= 1);
+    assert.ok(body.week.totalTokens >= 30);
+    assert.ok(body.allTime.messages >= 1);
+    assert.ok(
+      body.byModel.some(
+        (item) =>
+          item.provider === "test" &&
+          item.model === "test-model" &&
+          item.totalTokens >= 30
+      )
+    );
+    assert.equal(body.byDay.length, 7);
+    assert.ok(body.quota.weeklyTokenLimit >= 0);
+    assert.ok(body.quota.used >= 30);
+  } finally {
+    await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
+});
+
+test("orphan conversations are not adopted by new guests", async () => {
+  const orphan = await prisma.conversation.create({
+    data: { title: "无主会话测试" }
+  });
+  const userId = `test-orphan-${Date.now()}`;
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/conversations",
+      headers: { "x-user-id": userId }
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(
+      (response.json().conversations as Array<{ id: string }>).some(
+        (item) => item.id === orphan.id
+      ),
+      false
+    );
+  } finally {
+    await prisma.conversation.deleteMany({ where: { id: orphan.id } });
+    await prisma.user.deleteMany({ where: { id: userId } });
   }
 });
 

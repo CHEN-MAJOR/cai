@@ -21,6 +21,6 @@ export async function resolveUser(request: FastifyRequest) {
     update: {},
     create: { id: userId, name: "本地用户" }
   });
-  await prisma.conversation.updateMany({ where: { userId: null }, data: { userId: user.id } });
+  // 不再自动认领无主会话，避免删除用户后遗留的数据被下一个访客看到。
   return user;
 }

@@ -62,6 +62,49 @@ export interface AiConnectionTestResult {
   message: string;
 }
 
+export interface UsageTotals {
+  conversations: number;
+  activeConversations: number;
+  messages: number;
+  userMessages: number;
+  assistantMessages: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface UsageModelBreakdown {
+  provider: string | null;
+  model: string | null;
+  messages: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface UsageDay {
+  date: string;
+  messages: number;
+  totalTokens: number;
+}
+
+export interface UsageQuota {
+  weeklyTokenLimit: number;
+  used: number;
+  remaining: number | null;
+  percent: number | null;
+}
+
+export interface UsageSummary {
+  weekStart: string;
+  weekEnd: string;
+  week: UsageTotals;
+  allTime: UsageTotals;
+  byModel: UsageModelBreakdown[];
+  byDay: UsageDay[];
+  quota: UsageQuota;
+}
+
 export interface ConversationGroup {
   id: string;
   name: string;

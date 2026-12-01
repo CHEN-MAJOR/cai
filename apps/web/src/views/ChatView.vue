@@ -3,7 +3,7 @@ import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMess
 import {
   Archive, ArrowDown, Bot, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
-  Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, X, ChevronLeft, ChevronRight, ChevronDown, FolderTree
+  Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
@@ -12,6 +12,7 @@ import WorkspaceLibrary, { type CloudPromptLibraryItem, type PromptLibraryDraft 
 import AccountDialog from "../components/AccountDialog.vue";
 import CommandPalette from "../components/CommandPalette.vue";
 import SciFiParticleField from "../components/SciFiParticleField.vue";
+import UsageDialog from "../components/UsageDialog.vue";
 import { useModalFocus } from "../composables/useModalFocus";
 import {
   BUILT_IN_VISUAL_PRESETS,
@@ -113,6 +114,7 @@ const isSidebarOpen = ref(false);
 const isSettingsOpen = ref(false);
 const isWorkspaceOpen = ref(false);
 const isAccountOpen = ref(false);
+const isUsageOpen = ref(false);
 const isCommandPaletteOpen = ref(false);
 const currentUser = ref<AuthUser | null>(null);
 const workspaceTab = ref<"groups" | "prompts">("groups");
@@ -301,6 +303,11 @@ function handleGlobalShortcut(event: KeyboardEvent) {
     isCommandPaletteOpen.value = !isCommandPaletteOpen.value;
   }
   if (event.key === "Escape") {
+    if (isUsageOpen.value) {
+      event.preventDefault();
+      isUsageOpen.value = false;
+      return;
+    }
     if (isModelMenuOpen.value) {
       event.preventDefault();
       closeModelMenu(true);
@@ -822,6 +829,7 @@ async function confirmDelete() {
         </div>
       </div>
       <div class="sidebar-bottom">
+        <button class="usage-link" type="button" @click="isUsageOpen = true; isSidebarOpen = false"><ChartColumn :size="15" /><span>用量统计</span><small>本周</small></button>
         <p class="service-state" :class="{ offline: chatStore.isServiceAvailable === false }"><span class="service-radar" aria-hidden="true"><i /><b /></span><span class="service-copy"><small>SYSTEM LINK</small>{{ chatStore.isServiceAvailable === null ? "正在连接" : chatStore.isServiceAvailable ? "服务运行正常" : "服务暂未连接" }}</span></p>
         <button class="profile-card" type="button" @click="isAccountOpen = true"><span class="profile-scan" aria-hidden="true" /><span class="profile-avatar"><UserRound :size="16" /></span><span class="profile-copy"><strong>{{ currentUser?.name || '本地访客' }}</strong><small>{{ currentUser ? '云同步已开启' : '登录以跨设备同步' }}</small></span><Settings2 :size="17" /></button>
       </div>
@@ -889,6 +897,7 @@ async function confirmDelete() {
           </Transition>
         </div>
         <span class="status-pill" :class="{ streaming: chatStore.isStreaming, offline: chatStore.isServiceAvailable === false }"><LoaderCircle v-if="chatStore.isStreaming" class="spin" :size="14" /><span v-else class="status-dot" />{{ chatStore.isStreaming ? "正在思考" : chatStore.isServiceAvailable === false ? "离线" : "在线" }}</span>
+        <button class="header-settings icon-button" type="button" title="用量统计" @click="isUsageOpen = true"><ChartColumn :size="19" /></button>
         <button class="header-settings icon-button" type="button" title="工作区资料库" @click="openWorkspace('prompts')"><Library :size="19" /></button>
         <button v-if="chatStore.messages.length" class="header-settings icon-button" type="button" title="导出 Markdown" @click="exportConversation"><Download :size="19" /></button>
         <button ref="settingsTrigger" class="header-settings personalize-button icon-button" type="button" title="个性化设置" aria-label="打开个性化设置" @click="isSettingsOpen = true"><Settings2 :size="19" /></button>
@@ -994,6 +1003,7 @@ async function confirmDelete() {
 
     <CommandPalette :open="isCommandPaletteOpen" :conversations="chatStore.conversations" :prompts="cloudPrompts" :current-theme="theme" @close="isCommandPaletteOpen = false" @new-chat="startFromCommand" @select-conversation="selectConversationFromCommand" @use-prompt="usePromptFromCommand" @open-workspace="isCommandPaletteOpen = false; openWorkspace('prompts')" @open-settings="isCommandPaletteOpen = false; isSettingsOpen = true" @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')" />
     <AccountDialog :open="isAccountOpen" :user="currentUser" @close="isAccountOpen = false" @changed="handleAccountChanged" />
+    <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
 
     <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>删除这个对话？</h3><p>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>
   </main>
