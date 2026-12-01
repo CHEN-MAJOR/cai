@@ -128,6 +128,18 @@ export async function searchKnowledge(id: string, query: string, limit = 5) {
   });
   return ((await response.json()) as { citations: KnowledgeCitation[] }).citations;
 }
+export async function reindexKnowledgeBase(id: string, force = false) {
+  const response = await apiFetch(`/api/knowledge-bases/${id}/reindex`, {
+    method: "POST",
+    body: JSON.stringify({ force })
+  });
+  return (await response.json()) as {
+    embedded: number;
+    model: string;
+    chunkCount: number;
+    embeddedChunkCount: number;
+  };
+}
 export async function fetchMessages(conversationId: string) {
   const response = await apiFetch(`/api/conversations/${conversationId}/messages`);
   return ((await response.json()) as { messages: ChatMessage[] }).messages;

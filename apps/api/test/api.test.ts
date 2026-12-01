@@ -3,6 +3,7 @@ import test, { after, before } from "node:test";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { streamAiResponse } from "../src/modules/ai/ai.service.js";
+import { cosineSimilarity, getEmbeddingConfig } from "../src/modules/knowledge/embedding.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -290,6 +291,13 @@ test("mock response includes reasoning, content and usage", async () => {
   assert.ok(chunks.some((chunk) => chunk.type === "content"));
   const usage = chunks.find((chunk) => chunk.type === "usage");
   assert.ok(usage && usage.type === "usage" && usage.usage.totalTokens! > 0);
+});
+
+test("embedding helpers fall back to keyword search in test mode", () => {
+  assert.equal(getEmbeddingConfig(), null);
+  assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
+  assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
+  assert.equal(cosineSimilarity([1], [1, 2]), 0);
 });
 
 test("upload signature validation rejects fake and invalid files", () => {

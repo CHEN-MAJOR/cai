@@ -76,6 +76,16 @@ const envSchema = z.object({
   GEMINI_MODELS: optionalString,
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(300_000).default(90_000),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  EMBEDDING_PROVIDER: z
+    .enum(["none", "openai-compatible", "gemini"])
+    .default("none"),
+  EMBEDDING_BASE_URL: optionalUrl,
+  EMBEDDING_API_KEY: optionalString,
+  EMBEDDING_MODEL: optionalString,
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().min(0).max(4096).default(768),
+  EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(64).default(32),
+  EMBEDDING_MAX_CHUNKS: z.coerce.number().int().min(0).max(10_000).default(600),
+  EMBEDDING_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
   WEEKLY_TOKEN_QUOTA: z.coerce.number().int().min(0).max(1_000_000_000).default(0),
   SSE_HEARTBEAT_MS: z.coerce.number().int().min(5_000).max(60_000).default(15_000)
 });

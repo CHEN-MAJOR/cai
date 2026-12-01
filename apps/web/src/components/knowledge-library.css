@@ -43,6 +43,10 @@
 .knowledge-detail-head p{margin:4px 0 0;color:var(--muted);font-size:9px;line-height:1.5}
 .knowledge-detail-head>button{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:6px;color:var(--muted);background:transparent}
 .knowledge-detail-head>button:hover{color:#b5404c;background:#fae9eb}
+.knowledge-index-row{display:flex;align-items:center;gap:7px;margin-top:7px;flex-wrap:wrap}
+.knowledge-mode{padding:2px 6px;border-radius:999px;color:var(--muted);background:color-mix(in srgb,var(--border) 55%,transparent);font-size:8px;font-weight:650}
+.knowledge-mode.semantic{color:var(--accent);background:var(--accent-soft)}
+.knowledge-index-row small{color:var(--subtle);font-size:8px}
 .knowledge-actions{display:flex;gap:7px;margin:10px 0}
 .knowledge-actions button{display:flex;align-items:center;gap:5px;min-height:29px;padding:0 10px;border:1px solid var(--border);border-radius:7px;color:var(--accent);background:var(--panel);font-size:9px}
 .knowledge-actions button:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 38%,var(--border));background:var(--accent-soft)}

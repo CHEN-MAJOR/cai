@@ -176,6 +176,8 @@ model KnowledgeChunk {
   documentId      String
   chunkIndex      Int
   content         String   @db.Text
+  embedding       Json?
+  embeddingModel  String?  @db.VarChar(120)
   knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
   document        KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
   createdAt       DateTime @default(now())

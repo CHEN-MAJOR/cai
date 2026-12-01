@@ -75,6 +75,8 @@ Stores each chat message.
 - `documentId`
 - `chunkIndex`
 - `content`
+- `embedding`: 语义向量
+- `embeddingModel`: 生成向量使用的模型
 - `createdAt`
 
 ## Migration

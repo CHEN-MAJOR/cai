@@ -19,6 +19,7 @@ import {
   deleteKnowledgeBase,
   deleteKnowledgeDocument,
   fetchKnowledgeBase,
+  reindexKnowledgeBase,
   uploadKnowledgeDocument
 } from "../services/api";
 import "./knowledge-library.css";
@@ -38,6 +39,7 @@ const loadingDetail = ref(false);
 const showCreate = ref(false);
 const showText = ref(false);
 const isUploading = ref(false);
+const isReindexing = ref(false);
 const error = ref("");
 const newBaseName = ref("");
 const newBaseDescription = ref("");
@@ -165,6 +167,21 @@ async function removeDocument(document: KnowledgeDocumentSummary) {
   }
 }
 
+async function reindexBase() {
+  if (!activeBaseId.value || isReindexing.value) return;
+  isReindexing.value = true;
+  error.value = "";
+  try {
+    await reindexKnowledgeBase(activeBaseId.value);
+    await loadDetail(activeBaseId.value);
+    emit("changed");
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : "重建语义索引失败。";
+  } finally {
+    isReindexing.value = false;
+  }
+}
+
 function formatSize(size: number) {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
@@ -212,12 +229,13 @@ function formatSize(size: number) {
               <div v-else-if="loadingDetail" class="knowledge-loading"><LoaderCircle class="spin" :size="20" />加载中</div>
               <template v-else-if="detail">
                 <div class="knowledge-detail-head">
-                  <div><h3>{{ detail.name }}</h3><p>{{ detail.description || "未填写说明" }}</p></div>
+                  <div><h3>{{ detail.name }}</h3><p>{{ detail.description || "未填写说明" }}</p><div class="knowledge-index-row"><span class="knowledge-mode" :class="{ semantic: detail.embeddingEnabled }">{{ detail.embeddingEnabled ? "语义检索" : "关键词检索" }}</span><small v-if="detail.embeddingEnabled">{{ detail.embeddedChunkCount }}/{{ detail.chunkCount }} 片段已向量化</small><small v-else>未配置 Embedding</small></div></div>
                   <button type="button" title="删除知识库" @click="removeBase(detail)"><Trash2 :size="15" /></button>
                 </div>
                 <div class="knowledge-actions">
                   <button type="button" :disabled="isUploading" @click="fileInput?.click()"><LoaderCircle v-if="isUploading" class="spin" :size="14" /><Upload v-else :size="14" />{{ isUploading ? "解析中" : "上传文件" }}</button>
                   <button type="button" @click="showText = !showText"><Plus :size="14" />添加文本</button>
+                  <button v-if="detail.embeddingEnabled" type="button" :disabled="isReindexing" @click="reindexBase"><LoaderCircle v-if="isReindexing" class="spin" :size="14" /><RefreshCw v-else :size="14" />{{ isReindexing ? "重建中" : "重建语义索引" }}</button>
                   <input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="uploadFile" />
                 </div>
                 <form v-if="showText" class="knowledge-text-form" @submit.prevent="addText">

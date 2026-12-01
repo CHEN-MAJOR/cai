@@ -2,8 +2,8 @@ import type {
   KnowledgeBaseSummary,
   KnowledgeDocumentSummary
 } from "@cai/shared";
-import type { KnowledgeBase, KnowledgeDocument } from "@prisma/client";
-import type { FastifyInstance } from "fastify";
+import type { KnowledgeBase, KnowledgeDocument, Prisma } from "@prisma/client";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -17,6 +17,7 @@ import {
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
+import { embedTexts, getEmbeddingConfig } from "./embedding.js";
 import { retrieveKnowledge } from "./retrieval.js";
 
 const knowledgeParams = z.object({ id: z.string().min(1).max(191) });
@@ -38,6 +39,9 @@ const createTextDocumentSchema = z.object({
 const searchSchema = z.object({
   query: z.string().trim().min(1).max(2_000),
   limit: z.number().int().min(1).max(10).optional()
+});
+const reindexSchema = z.object({
+  force: z.boolean().optional()
 });
 
 const knowledgeUploadDirectory = path.resolve(
@@ -74,10 +78,21 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     });
     if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
+    const embeddingConfig = getEmbeddingConfig();
+    const embeddingEnabled = Boolean(
+      embeddingConfig && embeddingConfig.maxChunks > 0
+    );
+    const embeddedChunkCount = await prisma.knowledgeChunk.count({
+      where: { knowledgeBaseId: base.id, embeddingModel: { not: null } }
+    });
+
     return {
       knowledgeBase: {
         ...mapKnowledgeBase(base),
-        documents: base.documents.map(mapKnowledgeDocument)
+        documents: base.documents.map(mapKnowledgeDocument),
+        embeddingEnabled,
+        embeddedChunkCount,
+        embeddingModel: embeddingEnabled ? embeddingConfig?.model ?? null : null
       }
     };
   });
@@ -183,6 +198,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
           500_000
         );
         const chunks = chunkText(extractedText);
+        const chunkRecords = await prepareChunks(chunks, request);
         const document = await prisma.$transaction(async (transaction) => {
           const created = await transaction.knowledgeDocument.create({
             data: {
@@ -196,17 +212,19 @@ export async function knowledgeRoutes(app: FastifyInstance) {
               status: "READY"
             }
           });
-          if (chunks.length) {
+          if (chunkRecords.length) {
             await transaction.knowledgeChunk.createMany({
-              data: chunks.map((content, index) => ({
+              data: chunkRecords.map((record, index) => ({
                 knowledgeBaseId: base.id,
                 documentId: created.id,
                 chunkIndex: index,
-                content
+                content: record.content,
+                embedding: record.embedding,
+                embeddingModel: record.embeddingModel
               }))
             });
           }
-          return { ...created, chunkCount: chunks.length };
+          return { ...created, chunkCount: chunkRecords.length };
         });
         return reply.code(201).send({ document: mapDocumentWithCount(document) });
       } catch (error) {
@@ -235,6 +253,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
       const chunks = chunkText(body.data.content);
+      const chunkRecords = await prepareChunks(chunks, request);
       const document = await prisma.$transaction(async (transaction) => {
         const created = await transaction.knowledgeDocument.create({
           data: {
@@ -247,17 +266,19 @@ export async function knowledgeRoutes(app: FastifyInstance) {
             status: "READY"
           }
         });
-        if (chunks.length) {
+        if (chunkRecords.length) {
           await transaction.knowledgeChunk.createMany({
-            data: chunks.map((content, index) => ({
+            data: chunkRecords.map((record, index) => ({
               knowledgeBaseId: base.id,
               documentId: created.id,
               chunkIndex: index,
-              content
+              content: record.content,
+              embedding: record.embedding,
+              embeddingModel: record.embeddingModel
             }))
           });
         }
-        return { ...created, chunkCount: chunks.length };
+        return { ...created, chunkCount: chunkRecords.length };
       });
 
       return reply.code(201).send({ document: mapDocumentWithCount(document) });
@@ -285,6 +306,81 @@ export async function knowledgeRoutes(app: FastifyInstance) {
   });
 
   app.post(
+    "/knowledge-bases/:id/reindex",
+    { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const user = await resolveUser(request);
+      const params = knowledgeParams.safeParse(request.params);
+      const body = reindexSchema.safeParse(request.body ?? {});
+      if (!params.success || !body.success) {
+        return reply.code(400).send({ error: "重建索引参数无效。" });
+      }
+
+      const config = getEmbeddingConfig();
+      if (!config || config.maxChunks <= 0) {
+        return reply.code(400).send({ error: "尚未配置 Embedding 服务。" });
+      }
+
+      const base = await prisma.knowledgeBase.findFirst({
+        where: { id: params.data.id, userId: user.id },
+        select: { id: true }
+      });
+      if (!base) return reply.code(404).send({ error: "知识库不存在。" });
+
+      const chunks = await prisma.knowledgeChunk.findMany({
+        where: {
+          knowledgeBaseId: base.id,
+          ...(body.data.force ? {} : { embeddingModel: null })
+        },
+        orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+        take: config.maxChunks,
+        select: { id: true, content: true }
+      });
+
+      if (!chunks.length) {
+        return {
+          embedded: 0,
+          model: config.model,
+          ...(await getIndexCounts(base.id))
+        };
+      }
+
+      try {
+        const vectors = await embedTexts(chunks.map((chunk) => chunk.content));
+        if (vectors.length !== chunks.length) {
+          throw new Error("Embedding response count mismatch");
+        }
+
+        for (let start = 0; start < chunks.length; start += 20) {
+          const batch = chunks.slice(start, start + 20);
+          await prisma.$transaction(
+            batch.map((chunk, index) =>
+              prisma.knowledgeChunk.update({
+                where: { id: chunk.id },
+                data: {
+                  embedding: vectors[start + index] as unknown as Prisma.InputJsonValue,
+                  embeddingModel: config.model
+                }
+              })
+            )
+          );
+        }
+
+        return {
+          embedded: chunks.length,
+          model: config.model,
+          ...(await getIndexCounts(base.id))
+        };
+      } catch (error) {
+        request.log.warn(error);
+        return reply.code(502).send({
+          error: "生成语义索引失败，请检查 Embedding 配置或额度。"
+        });
+      }
+    }
+  );
+
+  app.post(
     "/knowledge-bases/:id/search",
     { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
     async (request, reply) => {
@@ -309,6 +405,47 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       return { citations };
     }
   );
+}
+
+type ChunkRecord = {
+  content: string;
+  embedding?: Prisma.InputJsonValue;
+  embeddingModel: string | null;
+};
+
+async function prepareChunks(
+  chunks: string[],
+  request: FastifyRequest
+): Promise<ChunkRecord[]> {
+  const records: ChunkRecord[] = chunks.map((content) => ({
+    content,
+    embeddingModel: null
+  }));
+  const config = getEmbeddingConfig();
+  if (!config || config.maxChunks <= 0 || !chunks.length) return records;
+
+  const limit = Math.min(chunks.length, config.maxChunks);
+  try {
+    const vectors = await embedTexts(chunks.slice(0, limit));
+    for (let index = 0; index < vectors.length; index += 1) {
+      records[index].embedding = vectors[index] as unknown as Prisma.InputJsonValue;
+      records[index].embeddingModel = config.model;
+    }
+  } catch (error) {
+    request.log.warn(error);
+  }
+
+  return records;
+}
+
+async function getIndexCounts(knowledgeBaseId: string) {
+  const [chunkCount, embeddedChunkCount] = await Promise.all([
+    prisma.knowledgeChunk.count({ where: { knowledgeBaseId } }),
+    prisma.knowledgeChunk.count({
+      where: { knowledgeBaseId, embeddingModel: { not: null } }
+    })
+  ]);
+  return { chunkCount, embeddedChunkCount };
 }
 
 function mapKnowledgeBase(

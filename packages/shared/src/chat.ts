@@ -137,6 +137,9 @@ export interface KnowledgeDocumentSummary {
 
 export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
   documents: KnowledgeDocumentSummary[];
+  embeddingEnabled: boolean;
+  embeddedChunkCount: number;
+  embeddingModel: string | null;
 }
 
 export interface ConversationGroup {
