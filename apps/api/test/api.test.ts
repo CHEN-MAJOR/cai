@@ -12,6 +12,7 @@ import {
   isPrivateIp
 } from "../src/modules/web/web-search.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
+import { buildToolDefinitions, executeTool } from "../src/modules/tools/tools.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -241,6 +242,19 @@ test("knowledge base text ingestion and retrieval", async () => {
     assert.equal(document.statusCode, 201);
     assert.ok(document.json().document.chunkCount > 0);
 
+    const toolResult = await executeTool(
+      {
+        id: "knowledge-test",
+        type: "function",
+        function: {
+          name: "knowledge_search",
+          arguments: JSON.stringify({ query: "秦始皇" })
+        }
+      },
+      { knowledgeBaseId, webSearchEnabled: false, webFetchEnabled: false }
+    );
+    assert.ok(toolResult.citations && toolResult.citations.length > 0);
+
     const search = await app.inject({
       method: "POST",
       url: `/api/knowledge-bases/${knowledgeBaseId}/search`,
@@ -360,6 +374,47 @@ test("web status reports unconfigured search in test mode", async () => {
   } finally {
     await prisma.user.deleteMany({ where: { id: userId } });
   }
+});
+
+test("agent tools expose safe tools and block private URLs", async () => {
+  const baseTools = buildToolDefinitions({
+    knowledgeBaseId: null,
+    webSearchEnabled: false,
+    webFetchEnabled: false
+  });
+  assert.ok(baseTools.some((tool) => tool.function.name === "current_time"));
+  assert.ok(!baseTools.some((tool) => tool.function.name === "knowledge_search"));
+
+  const knowledgeTools = buildToolDefinitions({
+    knowledgeBaseId: "test-kb",
+    webSearchEnabled: true,
+    webFetchEnabled: true
+  });
+  assert.ok(knowledgeTools.some((tool) => tool.function.name === "knowledge_search"));
+  assert.ok(knowledgeTools.some((tool) => tool.function.name === "fetch_url"));
+
+  const now = await executeTool(
+    {
+      id: "time-test",
+      type: "function",
+      function: { name: "current_time", arguments: "{}" }
+    },
+    { knowledgeBaseId: null, webSearchEnabled: false, webFetchEnabled: false }
+  );
+  assert.ok(now.content.includes("ISO 时间"));
+
+  const blocked = await executeTool(
+    {
+      id: "fetch-test",
+      type: "function",
+      function: {
+        name: "fetch_url",
+        arguments: JSON.stringify({ url: "http://127.0.0.1:4000/health" })
+      }
+    },
+    { knowledgeBaseId: null, webSearchEnabled: false, webFetchEnabled: true }
+  );
+  assert.equal(blocked.error, true);
 });
 
 test("upload signature validation rejects fake and invalid files", () => {

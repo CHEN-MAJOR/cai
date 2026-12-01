@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation, WebCitation } from "@cai/shared";
+import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation, ToolCallTrace, WebCitation } from "@cai/shared";
 import type { Attachment, Conversation, Message, MessageRole, Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -9,6 +9,8 @@ import { type AiChatMessage, type AiUsage, streamAiResponse } from "../ai/ai.ser
 import { AiSelectionError, resolveAiSelection, type AiModelConfig } from "../ai/providers.js";
 import { retrieveKnowledge } from "../knowledge/retrieval.js";
 import { gatherWebSources, type WebSource } from "../web/web-search.js";
+import { streamChatWithTools } from "../tools/tool-loop.js";
+import { buildToolDefinitions, executeTool, type ToolContext } from "../tools/tools.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
 const createConversationSchema = z.object({
@@ -35,6 +37,7 @@ const chatStreamRequestSchema = z.object({
   model: z.string().min(1).max(120).optional(),
   knowledgeBaseId: z.string().min(1).max(191).nullable().optional(),
   webSearch: z.boolean().optional(),
+  agent: z.boolean().optional(),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(1).max(100_000).optional()
 });
@@ -198,44 +201,125 @@ export async function chatRoutes(app: FastifyInstance) {
       send({ type: "conversation", conversation: mapConversation(activeConversation) });
       const userMessage = await resolveUserMessage(request, user.id, conversation.id, parsed.data);
       if (!parsed.data.regenerateFromMessageId) send({ type: "user_message", message: mapMessage(userMessage) });
-      const citations = knowledgeBaseId
-        ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5)
+      const toolContext: ToolContext = {
+        knowledgeBaseId,
+        webSearchEnabled: Boolean(parsed.data.webSearch),
+        webFetchEnabled: Boolean(parsed.data.webSearch)
+      };
+      const toolDefinitions = parsed.data.agent
+        ? buildToolDefinitions(toolContext)
         : [];
-      const webSources = parsed.data.webSearch
-        ? await gatherWebSources(parsed.data.message, request.log)
-        : [];
-      const webCitations: WebCitation[] = webSources.map((source) => ({
-        index: source.index + citations.length,
-        title: source.title,
-        url: source.url,
-        snippet: source.snippet
-      }));
+      const useTools = Boolean(parsed.data.agent && toolDefinitions.length);
+
+      let citations: KnowledgeCitation[] = [];
+      let webSources: WebSource[] = [];
+      if (!useTools) {
+        citations = knowledgeBaseId
+          ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5)
+          : [];
+        webSources = parsed.data.webSearch
+          ? await gatherWebSources(parsed.data.message, request.log)
+          : [];
+      }
+
       const context = await buildContext(
         conversation.id,
         userMessage.id,
-        citations,
-        webSources.map((source, index) => ({
-          ...source,
-          index: citations.length + index + 1
-        }))
+        useTools ? [] : citations,
+        useTools
+          ? []
+          : webSources.map((source, index) => ({
+              ...source,
+              index: citations.length + index + 1
+            }))
       );
+      if (useTools) {
+        context[0] = {
+          ...context[0],
+          content: [
+            context[0].content ?? "",
+            "你可以使用提供的工具获取资料或执行操作。需要时先调用工具，再基于工具结果回答；不要编造工具结果。"
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        };
+      }
+
       let assistantContent = "";
       let reasoningContent = "";
       let usage: AiUsage | null = null;
-      for await (const chunk of streamAiResponse(context, modelConfig, {
-        temperature: parsed.data.temperature,
-        maxTokens: parsed.data.maxTokens
-      }, controller.signal)) {
-        if (chunk.type === "content") {
-          assistantContent += chunk.delta;
-          send({ type: "message_delta", delta: chunk.delta });
-        } else if (chunk.type === "reasoning") {
-          reasoningContent += chunk.delta;
-          send({ type: "reasoning_delta", delta: chunk.delta });
-        } else if (chunk.type === "usage") {
-          usage = chunk.usage;
+      const toolTraces: ToolCallTrace[] = [];
+
+      if (useTools) {
+        for await (const event of streamChatWithTools(
+          context,
+          modelConfig,
+          {
+            temperature: parsed.data.temperature,
+            maxTokens: parsed.data.maxTokens
+          },
+          toolDefinitions,
+          (call) => executeTool(call, toolContext),
+          controller.signal
+        )) {
+          if (event.type === "content") {
+            assistantContent += event.delta;
+            send({ type: "message_delta", delta: event.delta });
+          } else if (event.type === "reasoning") {
+            reasoningContent += event.delta;
+            send({ type: "reasoning_delta", delta: event.delta });
+          } else if (event.type === "usage") {
+            usage = event.usage;
+          } else if (event.type === "tool_status") {
+            send({
+              type: "tool_status",
+              name: event.name,
+              label: event.label,
+              status: event.status
+            });
+          } else if (event.type === "tool_result") {
+            toolTraces.push(event.trace);
+            if (event.result.citations?.length) {
+              citations.push(...event.result.citations);
+            }
+            if (event.result.webCitations?.length) {
+              webSources.push(
+                ...event.result.webCitations.map((citation) => ({
+                  ...citation,
+                  content: citation.snippet
+                }))
+              );
+            }
+          }
+        }
+      } else {
+        for await (const chunk of streamAiResponse(context, modelConfig, {
+          temperature: parsed.data.temperature,
+          maxTokens: parsed.data.maxTokens
+        }, controller.signal)) {
+          if (chunk.type === "content") {
+            assistantContent += chunk.delta;
+            send({ type: "message_delta", delta: chunk.delta });
+          } else if (chunk.type === "reasoning") {
+            reasoningContent += chunk.delta;
+            send({ type: "reasoning_delta", delta: chunk.delta });
+          } else if (chunk.type === "usage") {
+            usage = chunk.usage;
+          }
         }
       }
+
+      citations = dedupeKnowledgeCitations(citations);
+      const webCitations = dedupeWebCitations(
+        webSources.map((source) => ({
+          index: source.index,
+          title: source.title,
+          url: source.url,
+          snippet: source.snippet
+        })),
+        citations.length
+      );
+
       if (!assistantContent.trim()) throw new Error("AI provider returned an empty response");
       const variantIndex = await prisma.message.count({ where: { parentMessageId: userMessage.id, role: "ASSISTANT" } });
       const assistantMessage = await prisma.message.create({
@@ -254,6 +338,9 @@ export async function chatRoutes(app: FastifyInstance) {
             : undefined,
           webCitations: webCitations.length
             ? (webCitations as unknown as Prisma.InputJsonValue)
+            : undefined,
+          toolCalls: toolTraces.length
+            ? (toolTraces as unknown as Prisma.InputJsonValue)
             : undefined,
           parentMessageId: userMessage.id,
           variantIndex
@@ -392,6 +479,29 @@ async function ownsGroup(userId: string, groupId: string) {
 async function ownsKnowledgeBase(userId: string, knowledgeBaseId: string) {
   return Boolean(await prisma.knowledgeBase.findFirst({ where: { id: knowledgeBaseId, userId }, select: { id: true } }));
 }
+
+function dedupeKnowledgeCitations(citations: KnowledgeCitation[]) {
+  const seen = new Set<string>();
+  const result: KnowledgeCitation[] = [];
+  for (const citation of citations) {
+    const key = `${citation.documentId}:${citation.snippet.slice(0, 120)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ ...citation, index: result.length + 1 });
+  }
+  return result;
+}
+
+function dedupeWebCitations(citations: WebCitation[], offset: number) {
+  const seen = new Set<string>();
+  const result: WebCitation[] = [];
+  for (const citation of citations) {
+    if (seen.has(citation.url)) continue;
+    seen.add(citation.url);
+    result.push({ ...citation, index: offset + result.length + 1 });
+  }
+  return result;
+}
 function buildTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
   return normalized.length <= 24 ? normalized || "新的对话" : `${normalized.slice(0, 24)}...`;
@@ -408,6 +518,7 @@ function mapMessage(message: MessageWithAttachments): ChatMessage {
     promptTokens: message.promptTokens, completionTokens: message.completionTokens, totalTokens: message.totalTokens,
     citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
     webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
+    toolCalls: Array.isArray(message.toolCalls) ? message.toolCalls as unknown as ToolCallTrace[] : [],
     parentMessageId: message.parentMessageId, variantIndex: message.variantIndex,
     attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, status: file.status as "PROCESSING" | "READY" | "FAILED", createdAt: file.createdAt.toISOString() })),
     createdAt: message.createdAt.toISOString()

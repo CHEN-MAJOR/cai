@@ -36,6 +36,8 @@ Stores each chat message.
 - `aiProvider` / `aiModel`: 生成该条助手消息时使用的模型
 - `promptTokens` / `completionTokens` / `totalTokens`: 模型返回的 Token 用量
 - `citations`: 知识库引用来源
+- `webCitations`: 联网来源
+- `toolCalls`: Agent 工具调用记录
 - `parentMessageId` / `variantIndex`: 消息分支
 - `createdAt`
 

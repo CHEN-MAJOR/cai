@@ -80,6 +80,7 @@ model Message {
   totalTokens    Int?
   citations      Json?
   webCitations   Json?
+  toolCalls      Json?
   parentMessageId String?
   variantIndex   Int          @default(0)
   parentMessage  Message?     @relation("MessageVariants", fields: [parentMessageId], references: [id], onDelete: SetNull)

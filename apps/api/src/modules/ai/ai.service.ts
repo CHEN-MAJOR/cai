@@ -2,11 +2,31 @@ import { ProxyAgent } from "undici";
 import { env } from "../../config/env.js";
 import type { AiModelConfig } from "./providers.js";
 
-export type AiRole = "system" | "user" | "assistant";
+export type AiRole = "system" | "user" | "assistant" | "tool";
+
+export interface AiToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface AiToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
 
 export interface AiChatMessage {
   role: AiRole;
-  content: string;
+  content: string | null;
+  tool_calls?: AiToolCall[];
+  tool_call_id?: string;
 }
 
 export interface AiUsage {
@@ -18,12 +38,14 @@ export interface AiUsage {
 export interface AiStreamOptions {
   temperature?: number;
   maxTokens?: number;
+  tools?: AiToolDefinition[];
 }
 
 export type AiStreamChunk =
   | { type: "content"; delta: string }
   | { type: "reasoning"; delta: string }
-  | { type: "usage"; usage: AiUsage };
+  | { type: "usage"; usage: AiUsage }
+  | { type: "tool_calls"; calls: AiToolCall[] };
 
 export interface AiConnectionTestResult {
   ok: boolean;
@@ -127,7 +149,7 @@ async function* streamMockResponse(
   }
 
   const promptChars = messages.reduce(
-    (total, message) => total + message.content.length,
+    (total, message) => total + (message.content?.length ?? 0),
     0
   );
   const promptTokens = Math.max(1, Math.ceil(promptChars / 4));
@@ -190,9 +212,28 @@ async function* streamOpenAiCompatibleResponse(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
+  const toolCalls = new Map<
+    number,
+    { id: string; name: string; arguments: string }
+  >();
+
+  const collectToolCalls = (chunk: ReturnType<typeof readChunk>) => {
+    for (const call of chunk.toolCalls ?? []) {
+      const current = toolCalls.get(call.index) ?? {
+        id: "",
+        name: "",
+        arguments: ""
+      };
+      if (call.id) current.id = call.id;
+      if (call.name) current.name = call.name;
+      if (call.arguments) current.arguments += call.arguments;
+      toolCalls.set(call.index, current);
+    }
+  };
 
   try {
-    while (true) {
+    outer: while (true) {
       const { done, value } = await reader.read();
 
       if (done) {
@@ -205,7 +246,8 @@ async function* streamOpenAiCompatibleResponse(
 
       for (const data of parsed.events) {
         if (data === "[DONE]") {
-          return;
+          finished = true;
+          break outer;
         }
 
         const chunk = readChunk(data);
@@ -218,21 +260,41 @@ async function* streamOpenAiCompatibleResponse(
         if (chunk.usage) {
           yield { type: "usage", usage: chunk.usage };
         }
+        collectToolCalls(chunk);
       }
     }
 
-    const finalData = buffer.trim();
-    if (finalData.startsWith("data:")) {
-      const chunk = readChunk(finalData.slice(5).trim());
-      if (chunk.reasoning) {
-        yield { type: "reasoning", delta: chunk.reasoning };
+    if (!finished) {
+      const finalData = buffer.trim();
+      if (finalData.startsWith("data:")) {
+        const chunk = readChunk(finalData.slice(5).trim());
+        if (chunk.reasoning) {
+          yield { type: "reasoning", delta: chunk.reasoning };
+        }
+        if (chunk.content) {
+          yield { type: "content", delta: chunk.content };
+        }
+        if (chunk.usage) {
+          yield { type: "usage", usage: chunk.usage };
+        }
+        collectToolCalls(chunk);
       }
-      if (chunk.content) {
-        yield { type: "content", delta: chunk.content };
-      }
-      if (chunk.usage) {
-        yield { type: "usage", usage: chunk.usage };
-      }
+    }
+
+    const calls = [...toolCalls.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([index, call]) => ({
+        id: call.id || `call_${index}`,
+        type: "function" as const,
+        function: {
+          name: call.name,
+          arguments: call.arguments
+        }
+      }))
+      .filter((call) => call.function.name);
+
+    if (calls.length) {
+      yield { type: "tool_calls", calls };
     }
   } finally {
     reader.releaseLock();
@@ -258,6 +320,9 @@ function buildRequestBody(
     stream: true,
     ...(isReasoningModel ? {} : { temperature }),
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    ...(options.tools?.length && !isReasoningModel
+      ? { tools: options.tools, tool_choice: "auto" }
+      : {}),
     ...(includeUsage ? { stream_options: { include_usage: true } } : {})
   };
 }
@@ -295,6 +360,14 @@ function readChunk(data: string) {
           content?: string | Array<string | { text?: string }>;
           reasoning_content?: string;
           reasoning?: string;
+          tool_calls?: Array<{
+            index?: number;
+            id?: string;
+            function?: {
+              name?: string;
+              arguments?: string;
+            };
+          }>;
         };
       }>;
       usage?: {
@@ -310,10 +383,16 @@ function readChunk(data: string) {
     return {
       content: readContent(delta?.content),
       reasoning: delta?.reasoning_content ?? delta?.reasoning ?? "",
-      usage: readUsage(payload.usage)
+      usage: readUsage(payload.usage),
+      toolCalls: (delta?.tool_calls ?? []).map((call) => ({
+        index: call.index ?? 0,
+        id: call.id,
+        name: call.function?.name,
+        arguments: call.function?.arguments
+      }))
     };
   } catch {
-    return { content: "", reasoning: "", usage: undefined };
+    return { content: "", reasoning: "", usage: undefined, toolCalls: [] };
   }
 }
 

@@ -24,6 +24,8 @@
    支持 OpenAI、DeepSeek、通义千问、Kimi、Gemini 和自定义兼容服务，并可在页面中切换模型。
 10. 联网搜索与网页读取
    开启“联网”后，可以在消息里粘贴网址让 CAI 读取网页；配置搜索服务后还可以自动搜索最新资料，并显示联网来源。
+11. Agent 工具调用
+   开启“工具”后，模型可以自主调用知识库搜索、联网搜索、网页读取和时间工具，并在消息中显示完整调用记录。
 一次聊天是怎么完成的
 用户输入问题
     ↓
@@ -192,6 +194,19 @@ WEB_SEARCH_PROVIDER="tavily"   # none | tavily | serper | brave
 WEB_SEARCH_API_KEY="your_key"
 WEB_SEARCH_MAX_RESULTS=5
 ```
+
+### Agent 工具调用
+
+输入框下方还有“工具”开关。开启后，模型可以根据需要自主调用：
+
+- 搜索知识库
+- 联网搜索
+- 读取网页
+- 获取当前时间
+
+消息会保存工具调用记录，回答下方可以展开查看参数、结果、状态和耗时。
+
+Agent 模式依赖模型的 function calling 能力。已验证 Gemini 2.5 Flash 可以正常调用知识库工具。更多说明见 `docs/agent-tools.md`。
 
 ## Testing and Backup
 

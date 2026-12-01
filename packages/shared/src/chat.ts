@@ -53,6 +53,7 @@ export interface ChatMessage {
   totalTokens: number | null;
   citations: KnowledgeCitation[];
   webCitations: WebCitation[];
+  toolCalls: ToolCallTrace[];
   parentMessageId: string | null;
   variantIndex: number;
   attachments: AttachmentSummary[];
@@ -129,6 +130,15 @@ export interface WebSearchStatus {
   maxResults: number;
 }
 
+export interface ToolCallTrace {
+  id: string;
+  name: string;
+  arguments: string;
+  result: string;
+  status: "success" | "error";
+  durationMs: number;
+}
+
 export interface KnowledgeBaseSummary {
   id: string;
   name: string;
@@ -185,6 +195,7 @@ export interface ChatStreamRequest {
   model?: string;
   knowledgeBaseId?: string | null;
   webSearch?: boolean;
+  agent?: boolean;
   temperature?: number;
   maxTokens?: number;
 }
@@ -194,5 +205,6 @@ export type ChatStreamEvent =
   | { type: "user_message"; message: ChatMessage }
   | { type: "message_delta"; delta: string }
   | { type: "reasoning_delta"; delta: string }
+  | { type: "tool_status"; name: string; label: string; status: "start" | "done" | "error" }
   | { type: "message_done"; message: ChatMessage }
   | { type: "error"; message: string };

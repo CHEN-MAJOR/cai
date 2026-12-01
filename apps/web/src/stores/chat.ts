@@ -9,6 +9,7 @@ const modelSelectionStorageKey = "cai-model-selection";
 const temperatureStorageKey = "cai-temperature";
 const maxTokensStorageKey = "cai-max-tokens";
 const webSearchStorageKey = "cai-web-search";
+const agentStorageKey = "cai-agent";
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
@@ -32,6 +33,8 @@ export const useChatStore = defineStore("chat", () => {
   const selectedKnowledgeBaseId = ref<string | null>(null);
   const webSearchEnabled = ref(readStoredBooleanValue(webSearchStorageKey, false));
   const webSearchStatus = ref<WebSearchStatus | null>(null);
+  const agentEnabled = ref(readStoredBooleanValue(agentStorageKey, false));
+  const activeToolLabel = ref("");
   const isLoadingAiModels = ref(false);
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let streamController: AbortController | null = null;
@@ -149,6 +152,10 @@ export const useChatStore = defineStore("chat", () => {
     webSearchEnabled.value = !webSearchEnabled.value;
   }
 
+  function toggleAgent() {
+    agentEnabled.value = !agentEnabled.value;
+  }
+
   async function selectKnowledgeBase(knowledgeBaseId: string | null) {
     selectedKnowledgeBaseId.value = knowledgeBaseId;
     const conversation = activeConversation.value;
@@ -254,6 +261,7 @@ export const useChatStore = defineStore("chat", () => {
         model: selectedAiModel.value || undefined,
         knowledgeBaseId: selectedKnowledgeBaseId.value,
         webSearch: webSearchEnabled.value,
+        agent: agentEnabled.value,
         temperature: temperature.value,
         maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
       }, (event) => {
@@ -272,8 +280,11 @@ export const useChatStore = defineStore("chat", () => {
           patchMessage(localAssistantId, (current) => ({ reasoningContent: (current.reasoningContent ?? "") + event.delta }));
         } else if (event.type === "message_delta") {
           patchMessage(localAssistantId, (current) => ({ content: current.content + event.delta }));
+        } else if (event.type === "tool_status") {
+          activeToolLabel.value = event.status === "start" ? event.label : "";
         } else if (event.type === "message_done") {
           streamCompleted = true;
+          activeToolLabel.value = "";
           replaceLocalMessage(localAssistantId, event.message);
           branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
           isReceiving.value = false;
@@ -300,6 +311,7 @@ export const useChatStore = defineStore("chat", () => {
       }
     } finally {
       if (streamController === controller) streamController = null;
+      activeToolLabel.value = "";
       isReceiving.value = false;
       isStreaming.value = false;
     }
@@ -368,13 +380,16 @@ export const useChatStore = defineStore("chat", () => {
   watch(webSearchEnabled, (value) => {
     writeStoredBooleanValue(webSearchStorageKey, value);
   });
+  watch(agentEnabled, (value) => {
+    writeStoredBooleanValue(agentStorageKey, value);
+  });
 
   return {
-    activeConversation, activeConversationId, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
+    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
     errorMessage, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
     loadAiModels, loadConversations, loadKnowledgeBases, loadWebSearchStatus, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
-    startNewConversation, stopStreaming, temperature, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
+    startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };
 });
 
@@ -416,6 +431,7 @@ function makeLocalMessage(role: "user" | "assistant", content: string, parentMes
     totalTokens: null,
     citations: [],
     webCitations: [],
+    toolCalls: [],
     parentMessageId,
     variantIndex: 0,
     attachments,

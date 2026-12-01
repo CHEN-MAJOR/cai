@@ -3,7 +3,7 @@ import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMess
 import {
   Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
-  Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
+  Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
@@ -504,6 +504,17 @@ function formatTokenCount(value: number | null) {
   return value ? value.toLocaleString("zh-CN") : "";
 }
 
+const toolLabels: Record<string, string> = {
+  knowledge_search: "搜索知识库",
+  web_search: "联网搜索",
+  fetch_url: "读取网页",
+  current_time: "获取当前时间"
+};
+
+function toolLabel(name: string) {
+  return toolLabels[name] ?? name;
+}
+
 function isReasoningOpen(message: ChatMessage) {
   return chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content;
 }
@@ -945,11 +956,19 @@ async function confirmDelete() {
                 <summary><Globe :size="13" /><span>联网来源</span><small>{{ message.webCitations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
                 <div v-for="citation in message.webCitations" :key="citation.url" class="citation-item"><strong><a :href="citation.url" target="_blank" rel="noreferrer noopener">[{{ citation.index }}] {{ citation.title }}</a></strong><p>{{ citation.snippet }}</p></div>
               </details>
+              <details v-if="message.role !== 'user' && message.toolCalls.length" class="citations-block tool-trace">
+                <summary><Wrench :size="13" /><span>工具调用</span><small>{{ message.toolCalls.length }} 次</small><ChevronDown class="citation-chevron" :size="13" /></summary>
+                <div v-for="trace in message.toolCalls" :key="trace.id" class="citation-item tool-call-item">
+                  <strong>{{ toolLabel(trace.name) }} <em>{{ trace.status === "success" ? "成功" : "失败" }} · {{ trace.durationMs }}ms</em></strong>
+                  <p>{{ trace.result }}</p>
+                </div>
+              </details>
               <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
               <p v-else-if="message.content">{{ message.content }}</p>
               <Transition name="streaming-indicator">
                 <div v-if="isActiveStreamingMessage(message)" class="typing-indicator streaming-continuation" role="status" aria-label="正在生成"><span /><span /><span /></div>
               </Transition>
+              <div v-if="isActiveStreamingMessage(message) && chatStore.activeToolLabel" class="tool-running"><LoaderCircle class="spin" :size="12" />{{ chatStore.activeToolLabel }}…</div>
             </div>
             <div class="message-meta"><time :datetime="message.createdAt">{{ formatMessageTime(message.createdAt) }}</time><span v-if="message.role === 'assistant' && message.aiModel" class="message-model" :title="`${message.aiProvider || ''} / ${message.aiModel}`">{{ modelDisplayName(message.aiProvider, message.aiModel) }}</span><span v-if="message.role === 'assistant' && message.totalTokens" class="message-tokens" :title="`输入 ${message.promptTokens ?? '-'} · 输出 ${message.completionTokens ?? '-'}`">{{ formatTokenCount(message.totalTokens) }} tokens</span><span v-if="messageVariants(message).length > 1" class="branch-switch"><button type="button" :disabled="variantPosition(message) <= 0" title="上一个分支" @click="switchVariant(message, -1)"><ChevronLeft :size="13" /></button>{{ variantPosition(message) + 1 }}/{{ messageVariants(message).length }}<button type="button" :disabled="variantPosition(message) >= messageVariants(message).length - 1" title="下一个分支" @click="switchVariant(message, 1)"><ChevronRight :size="13" /></button></span><button type="button" :title="copiedMessageId === message.id ? '已复制' : '复制消息'" @click="copyMessage(message.id, message.content)"><Check v-if="copiedMessageId === message.id" :size="14" /><Copy v-else :size="14" /></button><button v-if="message.role === 'user'" type="button" title="编辑并创建分支" @click="editMessage(message)">编辑</button><button v-if="message.role === 'user'" type="button" title="重新生成回答" @click="resendMessage(message)"><RefreshCw :size="13" /></button></div>
           </div>
@@ -961,7 +980,7 @@ async function confirmDelete() {
         <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
         <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
         <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id"><Paperclip :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
-        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" @click="isKnowledgeOpen = true"><BookOpen :size="14" /> {{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /> {{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</button><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
+        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" @click="isKnowledgeOpen = true"><BookOpen :size="14" /> {{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /> {{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</button><button type="button" class="agent-tool" :class="{ active: chatStore.agentEnabled }" title="Agent 模式：让模型自主调用知识库、联网和网页工具" @click="chatStore.toggleAgent()"><Wrench :size="14" /> {{ chatStore.agentEnabled ? "工具已开" : "工具" }}</button><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
         <form class="composer" @submit.prevent="submitMessage()">
           <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" />
           <span v-if="draftCount > 5000" class="draft-count">{{ draftCount }}/6000</span>
