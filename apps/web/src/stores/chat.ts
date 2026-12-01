@@ -1,13 +1,14 @@
-import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary } from "@cai/shared";
+import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessages, streamChat, updateConversation } from "../services/api";
+import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessages, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
 
 const pendingConversationId = "pending";
 const modelSelectionStorageKey = "cai-model-selection";
 const temperatureStorageKey = "cai-temperature";
 const maxTokensStorageKey = "cai-max-tokens";
+const webSearchStorageKey = "cai-web-search";
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
@@ -29,6 +30,8 @@ export const useChatStore = defineStore("chat", () => {
   const maxTokens = ref(readStoredNumber(maxTokensStorageKey, 0, 0, 100_000));
   const knowledgeBases = ref<KnowledgeBaseSummary[]>([]);
   const selectedKnowledgeBaseId = ref<string | null>(null);
+  const webSearchEnabled = ref(readStoredBooleanValue(webSearchStorageKey, false));
+  const webSearchStatus = ref<WebSearchStatus | null>(null);
   const isLoadingAiModels = ref(false);
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let streamController: AbortController | null = null;
@@ -38,6 +41,7 @@ export const useChatStore = defineStore("chat", () => {
   const messages = computed(() => buildActivePath(allMessages.value, branchSelections.value));
   const selectedAiOption = computed(() => aiModels.value.find((item) => item.provider === selectedAiProvider.value && item.model === selectedAiModel.value) ?? null);
   const selectedKnowledgeBase = computed(() => knowledgeBases.value.find((item) => item.id === selectedKnowledgeBaseId.value) ?? null);
+  const webSearchAvailable = computed(() => Boolean(webSearchStatus.value?.enabled));
 
   async function loadConversations() {
     isLoadingConversations.value = true;
@@ -131,6 +135,18 @@ export const useChatStore = defineStore("chat", () => {
     } catch (error) {
       showError(error);
     }
+  }
+
+  async function loadWebSearchStatus() {
+    try {
+      webSearchStatus.value = await fetchWebSearchStatus();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function toggleWebSearch() {
+    webSearchEnabled.value = !webSearchEnabled.value;
   }
 
   async function selectKnowledgeBase(knowledgeBaseId: string | null) {
@@ -237,6 +253,7 @@ export const useChatStore = defineStore("chat", () => {
         provider: selectedAiProvider.value || undefined,
         model: selectedAiModel.value || undefined,
         knowledgeBaseId: selectedKnowledgeBaseId.value,
+        webSearch: webSearchEnabled.value,
         temperature: temperature.value,
         maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
       }, (event) => {
@@ -348,13 +365,16 @@ export const useChatStore = defineStore("chat", () => {
     if (normalized !== value) maxTokens.value = normalized;
     writeStoredNumber(maxTokensStorageKey, normalized);
   });
+  watch(webSearchEnabled, (value) => {
+    writeStoredBooleanValue(webSearchStorageKey, value);
+  });
 
   return {
     activeConversation, activeConversationId, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
     errorMessage, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
-    startNewConversation, stopStreaming, temperature, variantsFor
+    loadAiModels, loadConversations, loadKnowledgeBases, loadWebSearchStatus, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    startNewConversation, stopStreaming, temperature, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };
 });
 
@@ -395,6 +415,7 @@ function makeLocalMessage(role: "user" | "assistant", content: string, parentMes
     completionTokens: null,
     totalTokens: null,
     citations: [],
+    webCitations: [],
     parentMessageId,
     variantIndex: 0,
     attachments,
@@ -452,4 +473,23 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
 }
 function clampInteger(value: unknown, min: number, max: number, fallback: number) {
   return Math.round(clampNumber(value, min, max, fallback));
+}
+function readStoredBooleanValue(key: string, fallback: boolean) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeStoredBooleanValue(key: string, value: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // The current session still keeps the value in memory.
+  }
 }

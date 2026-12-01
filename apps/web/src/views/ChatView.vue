@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
 import {
-  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Library, LoaderCircle, Menu,
+  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
   Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
@@ -226,7 +226,7 @@ onMounted(async () => {
   window.addEventListener("storage", handlePreferenceStorageChange);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.addEventListener("change", applyPreferences);
-  await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), chatStore.loadKnowledgeBases(), loadWorkspace()]);
+  await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), chatStore.loadKnowledgeBases(), chatStore.loadWebSearchStatus(), loadWorkspace()]);
   if (hasAuthToken()) currentUser.value = await fetchCurrentUser().catch(() => null);
   await nextTick();
   scrollToBottom(false);
@@ -941,6 +941,10 @@ async function confirmDelete() {
                 <summary><BookOpen :size="13" /><span>参考资料</span><small>{{ message.citations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
                 <div v-for="citation in message.citations" :key="citation.index" class="citation-item"><strong>[{{ citation.index }}] {{ citation.documentName }}</strong><p>{{ citation.snippet }}</p></div>
               </details>
+              <details v-if="message.role !== 'user' && message.webCitations.length" class="citations-block web-citations">
+                <summary><Globe :size="13" /><span>联网来源</span><small>{{ message.webCitations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
+                <div v-for="citation in message.webCitations" :key="citation.url" class="citation-item"><strong><a :href="citation.url" target="_blank" rel="noreferrer noopener">[{{ citation.index }}] {{ citation.title }}</a></strong><p>{{ citation.snippet }}</p></div>
+              </details>
               <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
               <p v-else-if="message.content">{{ message.content }}</p>
               <Transition name="streaming-indicator">
@@ -957,7 +961,7 @@ async function confirmDelete() {
         <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
         <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
         <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id"><Paperclip :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
-        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" @click="isKnowledgeOpen = true"><BookOpen :size="14" /> {{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</button><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
+        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" @click="isKnowledgeOpen = true"><BookOpen :size="14" /> {{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /> {{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</button><button type="button" @click="openWorkspace('prompts')"><Library :size="14" /> 提示词库</button><button type="button" :disabled="isUploading" @click="fileInput?.click()"><Paperclip :size="14" /> 添加文件</button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
         <form class="composer" @submit.prevent="submitMessage()">
           <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" />
           <span v-if="draftCount > 5000" class="draft-count">{{ draftCount }}/6000</span>

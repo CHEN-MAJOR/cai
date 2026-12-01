@@ -86,6 +86,14 @@ const envSchema = z.object({
   EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(64).default(32),
   EMBEDDING_MAX_CHUNKS: z.coerce.number().int().min(0).max(10_000).default(600),
   EMBEDDING_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
+  WEB_SEARCH_PROVIDER: z
+    .enum(["none", "tavily", "serper", "brave"])
+    .default("none"),
+  WEB_SEARCH_API_KEY: optionalString,
+  WEB_SEARCH_MAX_RESULTS: z.coerce.number().int().min(1).max(10).default(5),
+  WEB_SEARCH_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(60_000).default(20_000),
+  WEB_FETCH_MAX_URLS: z.coerce.number().int().min(0).max(5).default(3),
+  WEB_FETCH_MAX_CHARS: z.coerce.number().int().min(1_000).max(100_000).default(20_000),
   WEEKLY_TOKEN_QUOTA: z.coerce.number().int().min(0).max(1_000_000_000).default(0),
   SSE_HEARTBEAT_MS: z.coerce.number().int().min(5_000).max(60_000).default(15_000)
 });

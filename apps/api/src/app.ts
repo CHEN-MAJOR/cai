@@ -10,6 +10,7 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { aiRoutes } from "./modules/ai/ai.routes.js";
 import { usageRoutes } from "./modules/usage/usage.routes.js";
 import { knowledgeRoutes } from "./modules/knowledge/knowledge.routes.js";
+import { webRoutes } from "./modules/web/web.routes.js";
 import multipart from "@fastify/multipart";
 
 export async function buildApp() {
@@ -39,6 +40,7 @@ export async function buildApp() {
   await app.register(aiRoutes, { prefix: "/api/ai" });
   await app.register(usageRoutes, { prefix: "/api" });
   await app.register(knowledgeRoutes, { prefix: "/api" });
+  await app.register(webRoutes, { prefix: "/api" });
   await app.register(chatRoutes, { prefix: "/api" });
   await app.register(workspaceRoutes, { prefix: "/api" });
   await app.register(attachmentRoutes, { prefix: "/api" });

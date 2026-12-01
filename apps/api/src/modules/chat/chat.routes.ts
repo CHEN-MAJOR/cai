@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation } from "@cai/shared";
+import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation, WebCitation } from "@cai/shared";
 import type { Attachment, Conversation, Message, MessageRole, Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { prisma } from "../../lib/prisma.js";
 import { type AiChatMessage, type AiUsage, streamAiResponse } from "../ai/ai.service.js";
 import { AiSelectionError, resolveAiSelection, type AiModelConfig } from "../ai/providers.js";
 import { retrieveKnowledge } from "../knowledge/retrieval.js";
+import { gatherWebSources, type WebSource } from "../web/web-search.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
 const createConversationSchema = z.object({
@@ -33,6 +34,7 @@ const chatStreamRequestSchema = z.object({
   provider: z.string().min(1).max(40).optional(),
   model: z.string().min(1).max(120).optional(),
   knowledgeBaseId: z.string().min(1).max(191).nullable().optional(),
+  webSearch: z.boolean().optional(),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(1).max(100_000).optional()
 });
@@ -199,7 +201,24 @@ export async function chatRoutes(app: FastifyInstance) {
       const citations = knowledgeBaseId
         ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5)
         : [];
-      const context = await buildContext(conversation.id, userMessage.id, citations);
+      const webSources = parsed.data.webSearch
+        ? await gatherWebSources(parsed.data.message, request.log)
+        : [];
+      const webCitations: WebCitation[] = webSources.map((source) => ({
+        index: source.index + citations.length,
+        title: source.title,
+        url: source.url,
+        snippet: source.snippet
+      }));
+      const context = await buildContext(
+        conversation.id,
+        userMessage.id,
+        citations,
+        webSources.map((source, index) => ({
+          ...source,
+          index: citations.length + index + 1
+        }))
+      );
       let assistantContent = "";
       let reasoningContent = "";
       let usage: AiUsage | null = null;
@@ -232,6 +251,9 @@ export async function chatRoutes(app: FastifyInstance) {
           totalTokens: usage?.totalTokens ?? null,
           citations: citations.length
             ? (citations as unknown as Prisma.InputJsonValue)
+            : undefined,
+          webCitations: webCitations.length
+            ? (webCitations as unknown as Prisma.InputJsonValue)
             : undefined,
           parentMessageId: userMessage.id,
           variantIndex
@@ -289,7 +311,8 @@ async function resolveUserMessage(
 async function buildContext(
   conversationId: string,
   leafId: string,
-  citations: KnowledgeCitation[] = []
+  citations: KnowledgeCitation[] = [],
+  webSources: WebSource[] = []
 ): Promise<AiChatMessage[]> {
   const all = await prisma.message.findMany({ where: { conversationId }, include: { attachments: true }, orderBy: { createdAt: "asc" } });
   const byId = new Map(all.map((message) => [message.id, message]));
@@ -318,12 +341,24 @@ async function buildContext(
       ].join("\n\n")
     : "";
 
+  const webBlock = webSources.length
+    ? [
+        "以下是联网获取的资料：",
+        ...webSources.map(
+          (source) =>
+            `[${source.index}] ${source.title}\n${source.url}\n${source.content.slice(0, 1_200)}`
+        ),
+        "请结合这些资料回答，并使用对应编号引用来源；如果资料不足，请明确说明。"
+      ].join("\n\n")
+    : "";
+
   return [
     {
       role: "system",
       content: [
         "你是 CAI，一个直接、清晰、可靠的中文 AI 助手。回答应贴近用户问题，必要时主动说明假设。",
-        knowledgeBlock
+        knowledgeBlock,
+        webBlock
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -372,6 +407,7 @@ function mapMessage(message: MessageWithAttachments): ChatMessage {
     aiProvider: message.aiProvider, aiModel: message.aiModel,
     promptTokens: message.promptTokens, completionTokens: message.completionTokens, totalTokens: message.totalTokens,
     citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
+    webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
     parentMessageId: message.parentMessageId, variantIndex: message.variantIndex,
     attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, status: file.status as "PROCESSING" | "READY" | "FAILED", createdAt: file.createdAt.toISOString() })),
     createdAt: message.createdAt.toISOString()

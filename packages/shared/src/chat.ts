@@ -52,6 +52,7 @@ export interface ChatMessage {
   completionTokens: number | null;
   totalTokens: number | null;
   citations: KnowledgeCitation[];
+  webCitations: WebCitation[];
   parentMessageId: string | null;
   variantIndex: number;
   attachments: AttachmentSummary[];
@@ -115,6 +116,19 @@ export interface KnowledgeCitation {
   score: number;
 }
 
+export interface WebCitation {
+  index: number;
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface WebSearchStatus {
+  enabled: boolean;
+  provider: string;
+  maxResults: number;
+}
+
 export interface KnowledgeBaseSummary {
   id: string;
   name: string;
@@ -170,6 +184,7 @@ export interface ChatStreamRequest {
   provider?: string;
   model?: string;
   knowledgeBaseId?: string | null;
+  webSearch?: boolean;
   temperature?: number;
   maxTokens?: number;
 }

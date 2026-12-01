@@ -4,6 +4,13 @@ import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 import { streamAiResponse } from "../src/modules/ai/ai.service.js";
 import { cosineSimilarity, getEmbeddingConfig } from "../src/modules/knowledge/embedding.js";
+import {
+  assertPublicUrl,
+  extractReadableText,
+  extractTitle,
+  extractUrls,
+  isPrivateIp
+} from "../src/modules/web/web-search.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -298,6 +305,61 @@ test("embedding helpers fall back to keyword search in test mode", () => {
   assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
   assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
   assert.equal(cosineSimilarity([1], [1, 2]), 0);
+});
+
+test("web helpers reject private hosts and extract readable content", async () => {
+  assert.equal(isPrivateIp("127.0.0.1"), true);
+  assert.equal(isPrivateIp("10.0.0.1"), true);
+  assert.equal(isPrivateIp("172.16.5.5"), true);
+  assert.equal(isPrivateIp("192.168.1.10"), true);
+  assert.equal(isPrivateIp("::1"), true);
+  assert.equal(isPrivateIp("fc00::1"), true);
+  assert.equal(isPrivateIp("8.8.8.8"), false);
+  assert.equal(isPrivateIp("1.1.1.1"), false);
+
+  await assert.rejects(() => assertPublicUrl("http://127.0.0.1:4000/health"));
+  await assert.rejects(() => assertPublicUrl("http://localhost:4000/health"));
+
+  const urls = extractUrls("看看 https://example.com/a?b=1。还有 https://example.com/a?b=1 和 http://example.org/x");
+  assert.equal(urls.length, 2);
+  assert.ok(urls.includes("https://example.com/a?b=1"));
+
+  const html = "<html><head><title>测试 &amp; 标题</title><style>.x{}</style></head><body><h1>你好</h1><script>alert(1)</script><p>世界 &lt;3</p></body></html>";
+  assert.equal(extractTitle(html), "测试 & 标题");
+  const text = extractReadableText(html);
+  assert.ok(text.includes("你好"));
+  assert.ok(text.includes("世界 <3"));
+  assert.ok(!text.includes("alert(1)"));
+});
+
+test("web status reports unconfigured search in test mode", async () => {
+  const userId = `test-web-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+
+  try {
+    const status = await app.inject({ method: "GET", url: "/api/web/status" });
+    assert.equal(status.statusCode, 200);
+    assert.equal(status.json().enabled, false);
+    assert.equal(status.json().provider, "none");
+
+    const search = await app.inject({
+      method: "POST",
+      url: "/api/web/search",
+      headers,
+      payload: { query: "test" }
+    });
+    assert.equal(search.statusCode, 400);
+
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/web/fetch",
+      headers,
+      payload: { url: "http://127.0.0.1:4000/health" }
+    });
+    assert.equal(blocked.statusCode, 400);
+  } finally {
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
 });
 
 test("upload signature validation rejects fake and invalid files", () => {

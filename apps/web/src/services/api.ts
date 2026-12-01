@@ -1,7 +1,7 @@
 import type {
   AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
   ConversationGroup, ConversationSummary, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeCitation,
-  KnowledgeDocumentSummary, PromptTemplate, UsageSummary
+  KnowledgeDocumentSummary, PromptTemplate, UsageSummary, WebSearchStatus
 } from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
@@ -87,6 +87,10 @@ export async function testAiConnection(provider: string, model: string) {
 export async function fetchUsageSummary() {
   const response = await apiFetch("/api/usage");
   return (await response.json()) as UsageSummary;
+}
+export async function fetchWebSearchStatus() {
+  const response = await apiFetch("/api/web/status");
+  return (await response.json()) as WebSearchStatus;
 }
 
 export async function fetchKnowledgeBases() {
