@@ -170,7 +170,7 @@ OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
 
 ## 变量说明
 
-- `AI_PROVIDER`：默认供应商，取值 `mock`、`openai`、`openai-compatible`、`deepseek`、`qwen`、`kimi`、`gemini`、`custom`
+- `AI_PROVIDER`：默认供应商，取值 `mock`、`openai`、`openai-compatible`、`deepseek`、`qwen`、`kimi`、`gemini`、`claude`、`grok`、`zhipu`、`minimax`、`doubao`、`hunyuan`、`siliconflow`、`openrouter`、`custom`
 - `*_API_KEY`：对应供应商的密钥
 - `*_MODELS`：覆盖默认模型列表，逗号分隔
 - `*_BASE_URL`：覆盖默认接口地址，适合代理或私有网关

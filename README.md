@@ -1,190 +1,222 @@
 # CAI
 
-这个项目可以理解为一个“可自己部署的网页版 AI 助手”，使用方式类似 ChatGPT，但对话记录、账号、文件和常用提示词都由自己的系统管理。
-它主要能做什么
-1. 与 AI 连续聊天
-   用户输入问题后，回答会像打字一样逐步显示。生成过程中可以点击“停止生成”，也可以重新生成回答、编辑之前的问题并产生新的回答分支。
-2. 管理历史对话
-   每次聊天都会保存到数据库。可以搜索、重命名、收藏、归档、分组或彻底删除对话，刷新页面后记录仍然存在。
-3. 上传文件让 AI 阅读
-   支持 PDF、Word、Excel、TXT、Markdown、CSV、JSON 等文件。系统会先提取文字，再把内容连同问题一起交给 AI，例如：
-   “帮我总结这份 PDF”
-   “分析这个 Excel 中的数据”
-4. 管理常用提示词
-   可以保存经常使用的指令，例如“润色文章”“生成周报”“解释代码”。以后点击一次即可放入输入框，不需要重复输入。
-5. 账号和数据同步
-   未登录也能使用访客空间；注册登录后，对话、附件、分组和提示词会归到该账号下，换设备后仍能读取。
-6. 个性化界面
-   支持浅色、深色和跟随系统主题，也能调整界面密度、颜色风格、动效和背景效果，并保存自己的视觉方案。
-7. 更完整的聊天交互
-   包含 Markdown 排版、代码高亮和复制、消息时间、回到底部、导出 Markdown、命令搜索中心等功能。停止生成后残留的空白加载提示也已经在显示逻辑中处理。
-8. 知识库问答
-   可以创建知识库、上传资料或粘贴文本。提问时选择知识库，CAI 会先检索相关资料，再结合资料回答，并显示引用来源。
-9. 多模型切换
-   支持 OpenAI、DeepSeek、通义千问、Kimi、Gemini 和自定义兼容服务，并可在页面中切换模型。
-10. 联网搜索与网页读取
-   开启“联网”后，可以在消息里粘贴网址让 CAI 读取网页；配置搜索服务后还可以自动搜索最新资料，并显示联网来源。
-11. Agent 工具调用
-   开启“工具”后，模型可以自主调用知识库搜索、联网搜索、网页读取和时间工具，并在消息中显示完整调用记录。
-一次聊天是怎么完成的
-用户输入问题
-    ↓
-网页把问题和附件发送给后端
-    ↓
-后端读取相关历史消息
-    ↓
-调用 AI 模型
-    ↓
-回答逐字返回网页
-    ↓
-完整问答保存到 MySQL
-项目由哪些部分组成
-- 前端：用户看到和操作的网页，使用 Vue 3 开发，默认地址是 http://localhost:5173。
-- 后端：负责账号、对话、文件和 AI 调用，使用 Fastify，默认地址是 http://localhost:4000。
-- 数据库：使用 MySQL，保存用户、会话、消息、附件和提示词。
-- AI 服务：可以连接 OpenAI 兼容接口。没有配置模型密钥时，会使用本地模拟回答，所以“能够回复”不一定代表已经连接真实 AI。
-- Redis：目前不需要。现有功能用 MySQL 和普通服务进程即可运行；只有将来做多服务器部署、大量并发、任务队列或共享缓存时，才有必要加入 Redis。
-一句话概括：这是一个带账号、历史记录、文件阅读、知识库、多模型切换、提示词资料库和个性化界面的私人 AI 对话工作台。
+CAI 是一个可以自行部署的网页版 AI 对话工作台，使用方式类似 ChatGPT，但账号、会话、消息、附件、知识库和提示词都由自己的服务端和数据库管理。
 
-## Stack
+当前项目已具备多模型切换、知识库检索、联网搜索、Agent 工具调用、用量统计和较完整的界面个性化能力。
 
-- Web: Vue 3, Vite, Pinia, Vue Router
-- API: Fastify, TypeScript
-- Database: MySQL with Prisma
-- AI: mock streaming by default, OpenAI-compatible streaming when configured
+## 主要功能
 
-## Quick Start
+- 流式 AI 聊天，支持停止、重新生成、编辑问题和新分支
+- 会话历史、搜索、重命名、收藏、归档、分组和删除
+- 上传 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 并让 AI 阅读
+- 提示词库，保存常用指令并一键使用
+- 访客空间、注册登录、账号数据合并和跨设备同步
+- 多模型切换，按会话记住所用模型
+- 推理过程展示、Token 用量、模型参数和连接测试
+- 知识库问答，支持关键词 + 语义混合检索和引用来源
+- 联网搜索和网页读取，支持粘贴网址
+- Agent 工具调用，可自主搜索知识库、联网和读取网页
+- 用量统计，查看本周和全部 Token、消息和模型分布
+- 浅色/深色主题、强调色、密度、动效、背景和自定义视觉方案
+- Markdown 排版、代码高亮、复制、导出和命令面板
+- 接口限流、上传校验、数据库备份和 GitHub Actions CI
 
-1. Install dependencies:
+## 项目结构
 
-   ```bash
-   npm install
-   ```
+```text
+cai/
+├─ apps/api          Fastify + Prisma 后端
+├─ apps/web          Vue 3 + Vite 前端
+├─ packages/shared   前后端共享 TypeScript 类型
+├─ docs              项目文档
+├─ tools             备份、恢复和调试脚本
+├─ .github/workflows CI
+├─ docker-compose.yml
+└─ package.json
+```
 
-2. Create environment files:
+## 技术栈
 
-   ```bash
-   copy apps\api\.env.example apps\api\.env
-   copy apps\web\.env.example apps\web\.env
-   ```
+- Web：Vue 3、Vite、Pinia、Vue Router、marked、highlight.js、DOMPurify
+- API：Fastify、TypeScript、Zod、Prisma、MySQL、SSE
+- 测试：Node.js Test Runner + tsx
+- CI：GitHub Actions
+- AI：OpenAI 兼容协议，默认 mock 流式回答
 
-3. Start MySQL:
+## 快速开始
 
-   ```bash
-   docker compose up -d mysql
-   ```
+### 环境要求
 
-4. Create Prisma's development shadow database:
+- Node.js 20+
+- npm 10+
+- Docker（用于 MySQL）
+- Windows、macOS 或 Linux
 
-   ```bash
-   docker compose exec -T mysql mysql -uroot -pcai_root -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
-   ```
+### 安装与启动
 
-5. Generate Prisma Client and run migrations:
+```bash
+npm install
 
-   ```bash
-   npm run prisma:generate
-   npm run prisma:migrate
-   ```
+copy apps\api\.env.example apps\api\.env
+copy apps\web\.env.example apps\web\.env
+```
 
-6. Start the app:
+`apps/api/.env` 优先于仓库根目录 `.env`。修改 `.env` 后需要重启 API，`tsx watch` 不会监听 `.env` 变化。
 
-   ```bash
-   npm run dev
-   ```
+启动 MySQL：
 
-The web app runs at `http://localhost:5173`, and the API runs at `http://localhost:4000`.
+```bash
+docker compose up -d mysql
+```
 
-### LAN access
+创建 Prisma 开发用 shadow 数据库：
 
-The development server listens on all interfaces. From another device on the same network, open:
+```bash
+docker compose exec -T mysql mysql -uroot -pcai_root -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
+```
 
-`http://192.168.1.249:5173`
+生成 Prisma Client 并应用迁移：
 
-The browser automatically uses the host name from the page URL for API requests, so no machine-specific API URL is required. If Windows Firewall blocks access, allow inbound TCP ports `5173` and `4000` for Node.js (or add rules for those ports).
+```bash
+npm run prisma:generate
+npm run prisma:migrate
+```
 
-## AI Provider
+启动前后端：
 
-The API starts with `AI_PROVIDER=mock`, so the chat interface can stream replies without a model key.
+```bash
+npm run dev
+```
 
-内置 OpenAI 兼容供应商：`openai`、`deepseek`、`qwen`、`kimi`、`gemini`、`claude`、`grok`、`zhipu`、`minimax`、`doubao`、`hunyuan`、`siliconflow`、`openrouter`，也支持任意自定义兼容服务。配置了哪些供应商的 Key，页面顶部就会出现对应模型选择项；每个会话会记住自己使用的模型。
+访问：
 
-在 `apps/api/.env` 中按需配置（示例）：
+- 前端：http://localhost:5173
+- 后端：http://localhost:4000
+- 健康检查：http://localhost:4000/health
+- 数据库健康检查：http://localhost:4000/health/db
+
+### 局域网访问
+
+开发服务器监听所有网卡。用 `ipconfig` 查看本机局域网 IP，然后在其他设备打开：
+
+```text
+http://<本机局域网IP>:5173
+```
+
+浏览器会自动使用当前页面主机名访问 4000 端口的 API，不需要额外配置。如果被防火墙拦截，请允许 5173 和 4000 端口。
+
+## 模型配置
+
+### 内置供应商
+
+国外：
+
+- OpenAI
+- Anthropic Claude
+- xAI Grok
+- Google Gemini
+- OpenRouter
+
+国内：
+
+- DeepSeek
+- 通义千问 Qwen
+- Kimi
+- 智谱 GLM
+- MiniMax
+- 豆包 · 火山方舟
+- 腾讯混元
+- 硅基流动
+
+也支持任意自定义 OpenAI 兼容服务。
+
+配置哪些供应商的 Key，页面模型选择器就会出现哪些分组。每个供应商支持：
+
+- `*_API_KEY`
+- `*_BASE_URL`
+- `*_MODELS`
+
+模型名可以通过 `*_MODELS` 覆盖，不限制为内置列表。
+
+### 示例
 
 ```env
 # 默认使用 DeepSeek
 AI_PROVIDER=deepseek
-DEEPSEEK_API_KEY="your_deepseek_key"
+DEEPSEEK_API_KEY="your_key"
 DEEPSEEK_MODELS="deepseek-chat,deepseek-reasoner"
 
-# 同时启用通义千问
-QWEN_API_KEY="your_dashscope_key"
-QWEN_MODELS="qwen-plus,qwen-max,qwen-turbo"
+# 同时启用 Claude
+ANTHROPIC_API_KEY="sk-ant-..."
+ANTHROPIC_MODELS="claude-sonnet-4-5,claude-haiku-4-5"
 
-# 同时启用 Kimi
-KIMI_API_KEY="your_moonshot_key"
-KIMI_MODELS="kimi-latest,moonshot-v1-32k,moonshot-v1-128k"
+# 同时启用 Grok
+XAI_API_KEY="xai-..."
+XAI_MODELS="grok-4,grok-4-fast,grok-3-mini"
 ```
 
-多个供应商可以同时配置。默认模型由 `AI_PROVIDER` 决定，用户也可以在页面上切换。
+Claude 使用 Anthropic 的 OpenAI 兼容端点：
 
-自定义 OpenAI 兼容服务：
+```text
+https://api.anthropic.com/v1
+```
+
+Gemini 使用：
+
+```text
+https://generativelanguage.googleapis.com/v1beta/openai
+```
+
+自定义服务：
 
 ```env
 AI_PROVIDER=openai-compatible
 AI_BASE_URL="https://your-gateway.example.com/v1"
-AI_API_KEY="your_api_key"
+AI_API_KEY="your_key"
 AI_MODELS="model-a,model-b"
 ```
 
-Gemini 需要使用 OpenAI 兼容端点 `https://generativelanguage.googleapis.com/v1beta/openai`。更多说明见 `docs/model-setup.md` 和 `apps/api/.env.example`。
+更多供应商配置见 [docs/model-setup.md](docs/model-setup.md)。
 
 ### 模型能力
 
-- 推理模型（例如 `deepseek-reasoner`）的思考过程会以可折叠的“思考过程”展示，并随消息保存
-- 每条助手消息记录实际使用的模型，切换模型后历史消息仍能看出由哪个模型生成
-- 支持展示模型返回的输入、输出和总 Token 用量
-- 模型下拉菜单中可以调整温度、最大输出长度，并测试当前模型连接
-- Token 用量依赖供应商返回；不支持用量字段的兼容服务不会显示统计
+- 推理模型的思考过程会保存并以“思考过程”展示
+- 每条助手消息记录实际使用的供应商和模型
+- 展示输入、输出和总 Token
+- 可调整温度和最大输出长度
+- 可测试当前模型连接和延迟
+- 支持工具调用，具体取决于模型能力
 
-### 用量统计
+## 知识库
 
-页面顶部和侧栏可以打开“用量统计”，查看：
+可以创建知识库并上传资料，让 CAI 基于自己的文档回答。
 
-- 本周新增会话、活跃会话、消息和 AI 回复
-- 本周输入、输出和总 Token
-- 最近 7 天每日用量
-- 各个模型的使用占比
-- 全部累计用量
+- 支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG
+- 支持直接粘贴文本
+- 自动切分文档
+- 支持关键词检索和可选语义检索
+- 未配置 Embedding 时自动回退关键词检索
+- 回答下方显示参考资料
+- 支持重建语义索引
 
-在 `apps/api/.env` 设置每周软额度后，会显示已用比例和剩余 Token：
+语义检索配置示例：
 
 ```env
-WEEKLY_TOKEN_QUOTA=1000000
+EMBEDDING_PROVIDER="gemini"
+EMBEDDING_MODEL="gemini-embedding-001"
+EMBEDDING_DIMENSIONS=768
+EMBEDDING_MAX_CHUNKS=600
 ```
 
-`0` 表示不限制。
+详细说明见 [docs/knowledge-base.md](docs/knowledge-base.md)。
 
-### 知识库 / RAG
+## 联网搜索与网页读取
 
-可以创建自己的知识库，让 CAI 基于资料回答问题：
-
-- 新建知识库
-- 上传 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON 等文件
-- 也可以直接粘贴文本
-- 文档会自动切分并建立检索索引
-- 支持语义检索 + 关键词混合检索
-- 未配置 Embedding 时自动回退到关键词检索
-- 在输入框选择知识库后，回答会带上“参考资料”
-- 参考资料会随助手消息保存
-
-### 联网搜索
-
-输入框下方有“联网”开关：
+输入框下方有“联网”开关。
 
 - 开启后，消息中的网址会被自动读取
-- 配置搜索服务后，会根据问题自动搜索最新网页
-- 回答下方会显示“联网来源”，可点击打开原网页
+- 配置搜索服务后，会根据问题自动搜索网页
+- 回答下方显示“联网来源”，可点击打开原网页
 - 没有搜索 Key 时，仍然可以通过粘贴网址使用网页读取
 
 支持的搜索服务：
@@ -195,41 +227,131 @@ WEB_SEARCH_API_KEY="your_key"
 WEB_SEARCH_MAX_RESULTS=5
 ```
 
-### Agent 工具调用
+详细说明见 [docs/web-search.md](docs/web-search.md)。
 
-输入框下方还有“工具”开关。开启后，模型可以根据需要自主调用：
+## Agent 工具调用
 
-- 搜索知识库
-- 联网搜索
-- 读取网页
-- 获取当前时间
+输入框下方还有“工具”开关。开启后，模型可以自主调用：
+
+- `knowledge_search`：搜索知识库
+- `web_search`：联网搜索
+- `fetch_url`：读取网页
+- `current_time`：获取当前时间
 
 消息会保存工具调用记录，回答下方可以展开查看参数、结果、状态和耗时。
 
-Agent 模式依赖模型的 function calling 能力。已验证 Gemini 2.5 Flash 可以正常调用知识库工具。更多说明见 `docs/agent-tools.md`。
+Agent 模式依赖模型的 function calling 能力。已验证 Gemini 2.5 Flash 可以正常调用知识库工具。详细说明见 [docs/agent-tools.md](docs/agent-tools.md)。
 
-## Testing and Backup
+## 用量统计
 
-运行自动化测试：
+页面顶部和侧栏可以打开“用量统计”，查看：
+
+- 本周新增会话、活跃会话、消息和 AI 回复
+- 本周输入、输出和总 Token
+- 最近 7 天每日用量
+- 各模型使用占比
+- 全部累计用量
+
+可设置每周 Token 软额度：
+
+```env
+WEEKLY_TOKEN_QUOTA=1000000
+```
+
+`0` 表示不限制。
+
+## 数据与安全
+
+### 账号
+
+- 未登录使用本地访客空间
+- 注册登录后，会话、分组、附件、知识库和提示词归到账号
+- 登录时会把访客数据合并到账号
+- 密码使用 scrypt 哈希
+- 会话 token 只保存 SHA-256 哈希
+
+### 存储
+
+- 会话、消息、知识库、文档和片段保存在 MySQL
+- 附件和知识库原始文件保存在 `apps/api/uploads`
+- 数据库和附件可通过脚本备份
+
+### 限流
+
+默认按 IP 限流：
+
+- 全站：300 次/分钟
+- 注册：5 次/分钟
+- 登录：10 次/分钟
+- 聊天：30 次/分钟
+- 附件上传：20 次/分钟
+- 模型连接测试：10 次/分钟
+- 知识库上传：20 次/分钟
+- 知识库重建索引：5 次/分钟
+- 联网搜索和网页读取：20 次/分钟
+
+### 上传校验
+
+上传会检查扩展名、文件签名、UTF-8 编码、JSON 格式和文件大小，并限制为 10MB。
+
+### 备份与恢复
+
+```bash
+npm run db:backup
+npm run db:restore -- -BackupDir backups/cai-YYYYMMDD-HHMMSS
+```
+
+备份包含数据库和 `apps/api/uploads`。详见 [docs/operations.md](docs/operations.md)。
+
+## 测试与 CI
+
+运行测试：
 
 ```bash
 npm test
 ```
 
-需要 MySQL 可用。测试不会调用真实模型。
+- API 测试需要 MySQL
+- 测试使用独立用户并自动清理
+- 测试不会调用真实模型或真实 Embedding
+- Mock 模型覆盖推理、内容、Token 和工具相关纯逻辑
 
-备份数据库和附件：
+CI 配置：
 
-```bash
-npm run db:backup
+```text
+.github/workflows/ci.yml
 ```
 
-备份会写入 `backups/`，不会提交到 Git。
+每次推送 `main` 或创建 Pull Request 时自动启动 MySQL、应用迁移、构建并运行测试。
 
-恢复：
+## 文档索引
 
-```bash
-npm run db:restore -- -BackupDir backups/cai-YYYYMMDD-HHMMSS
-```
+- [文档目录](docs/README.md)
+- [模型配置与供应商兼容](docs/model-setup.md)
+- [知识库 / RAG](docs/knowledge-base.md)
+- [联网搜索与网页读取](docs/web-search.md)
+- [Agent 与工具调用](docs/agent-tools.md)
+- [数据库结构](docs/database.md)
+- [运维与安全](docs/operations.md)
+- [产品说明](docs/product.md)
 
-接口限流、上传校验、备份恢复和 CI 说明见 `docs/operations.md`。
+## 当前限制
+
+- 访客身份依赖客户端 `x-user-id`，不适合直接作为公网多租户服务
+- 限流按 IP 生效，共享网络下的用户会共用额度
+- 知识库默认最多为每个知识库前 600 个片段生成向量，其余片段仍可关键词命中
+- 语义检索使用应用内余弦相似度，没有独立向量数据库
+- 联网搜索需要第三方搜索服务 Key
+- Agent 工具调用依赖模型支持 function calling
+- 推理模型可能不支持工具调用
+- 尚未提供多用户团队权限、计费、监控告警和正式生产部署编排
+- `ChatView.vue` 仍然较大，后续适合继续拆分组件
+
+## 后续方向
+
+1. 生产部署：完整 Docker Compose、Nginx、HTTPS 和健康监控
+2. 运维：自动备份、日志收集、告警和恢复演练
+3. 知识库：更大规模向量索引和重排
+4. Agent：更多工具、任务计划和执行记录
+5. 团队：成员、权限和用量配额
+6. 前端：进一步拆分 `ChatView.vue`，优化移动端体验

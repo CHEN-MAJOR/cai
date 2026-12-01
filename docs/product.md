@@ -1,26 +1,119 @@
-# Product Notes
+# 产品说明
 
-## MVP
+## 定位
 
-CAI starts as a practical AI chat workspace:
+CAI 是一个可自行部署的私人 AI 对话工作台，面向个人、小团队和内部使用场景。
 
-- Create and switch conversations
-- Stream assistant replies
-- Store conversation history in MySQL
-- Run with a mock AI provider before real model credentials are ready
+核心目标是：
 
-## Next Milestones
+- 使用体验接近 ChatGPT
+- 数据和文件由自己掌握
+- 可以同时接入多个 AI 供应商
+- 可以基于自己的资料回答问题
+- 可以联网和调用工具完成任务
+- 界面和交互保持清晰、可定制
 
-1. User accounts and login
-2. Real model provider configuration
-3. File upload and document parsing
-4. Knowledge-base retrieval
-5. Tool calling and agent workflows
+## 已完成能力
 
-## Product Principles
+### 对话
 
-- Keep the first screen usable, not promotional.
-- Make the chat loop fast before adding advanced agent behavior.
-- Keep provider logic behind a small service boundary.
-- Store enough data for history and evaluation, but avoid logging secrets.
+- 流式回复
+- 停止生成
+- 重新生成
+- 编辑问题并创建分支
+- 消息分支切换
+- Markdown、代码高亮、复制和导出
 
+### 会话管理
+
+- 历史记录
+- 搜索
+- 重命名
+- 收藏
+- 归档
+- 分组
+- 删除
+
+### 文件与资料
+
+- PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 上传
+- 文本提取
+- 知识库文档和片段
+- 关键词检索和语义检索
+- 引用来源展示
+
+### 模型
+
+- OpenAI
+- Claude
+- Grok
+- Gemini
+- OpenRouter
+- DeepSeek
+- Qwen
+- Kimi
+- 智谱 GLM
+- MiniMax
+- 豆包
+- 腾讯混元
+- 硅基流动
+- 自定义 OpenAI 兼容服务
+
+支持按会话记住模型、推理过程、Token 用量、模型参数和连接测试。
+
+### 联网与 Agent
+
+- 联网搜索
+- 网页读取
+- 知识库搜索工具
+- 网页读取工具
+- 当前时间工具
+- 工具调用记录
+
+### 账号与安全
+
+- 访客空间
+- 注册登录
+- 访客数据合并
+- 会话隔离
+- 接口限流
+- 上传内容校验
+- SSRF 防护
+
+### 工程
+
+- 自动化测试
+- GitHub Actions CI
+- 数据库迁移
+- 数据库和附件备份/恢复
+
+## 当前阶段
+
+CAI 目前处于“个人和小团队可用”的阶段。
+
+已经可以日常使用，但如果要公开给大量陌生用户，还需要补充：
+
+- 正式生产部署
+- HTTPS 和反向代理
+- 监控和告警
+- 更严格的多租户权限
+- 自动备份和恢复演练
+- 团队和成员管理
+
+## 下一步
+
+1. 生产部署与运维
+2. 日志、监控、告警和自动备份
+3. 团队和权限
+4. 更大规模的知识库检索
+5. 更多 Agent 工具和任务计划
+6. 前端组件拆分和移动端优化
+
+## 产品原则
+
+- 第一屏直接可用，不做营销页
+- 先保证聊天主链路快速、稳定
+- AI 供应商逻辑放在统一服务边界内
+- 保留足够的历史和用量数据，但不记录密钥
+- 安全和数据隔离优先于功能数量
+- 功能可以多，但默认体验要简单
