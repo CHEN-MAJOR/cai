@@ -60,7 +60,8 @@ function focusElement(element: HTMLElement | null, reveal = false, scrollContain
 export function useModalFocus(
   open: Readonly<Ref<boolean>>,
   dialogElement: Readonly<Ref<HTMLElement | null>>,
-  fallbackTrigger?: Readonly<Ref<HTMLElement | null>>
+  fallbackTrigger?: Readonly<Ref<HTMLElement | null>>,
+  initialFocus?: Readonly<Ref<HTMLElement | null>>
 ) {
   let previouslyFocused: HTMLElement | null = null;
 
@@ -100,7 +101,7 @@ export function useModalFocus(
 
     const dialog = dialogElement.value;
     if (!dialog?.isConnected) return;
-    focusElement(getFocusableElements(dialog)[0] ?? dialog);
+    focusElement(initialFocus?.value ?? getFocusableElements(dialog)[0] ?? dialog);
   });
 
   function handleKeydown(event: KeyboardEvent) {

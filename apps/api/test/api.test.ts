@@ -133,6 +133,138 @@ test("register, read current user and logout", async () => {
   }
 });
 
+test("password change rotates sessions and revokes other devices", async () => {
+  const email = `cai-auth-${Date.now()}@example.com`;
+  const password = "password123";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password, name: "认证测试", rememberMe: false }
+    });
+    assert.equal(registered.statusCode, 201);
+    const firstToken = registered.json().token as string;
+    const userId = registered.json().user.id as string;
+
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password, rememberMe: true }
+    });
+    assert.equal(login.statusCode, 200);
+    const secondToken = login.json().token as string;
+
+    const sessions = await prisma.userSession.findMany({
+      where: { userId },
+      orderBy: { expiresAt: "asc" }
+    });
+    assert.equal(sessions.length, 2);
+    const shortLifetime = sessions[0]!.expiresAt.getTime() - Date.now();
+    const longLifetime = sessions[1]!.expiresAt.getTime() - Date.now();
+    assert.ok(shortLifetime <= 24 * 60 * 60 * 1000);
+    assert.ok(longLifetime > 25 * 24 * 60 * 60 * 1000);
+
+    const wrongPassword = await app.inject({
+      method: "PATCH",
+      url: "/api/auth/password",
+      headers: { authorization: `Bearer ${firstToken}` },
+      payload: { currentPassword: "not-the-password", newPassword: "newpassword456" }
+    });
+    assert.equal(wrongPassword.statusCode, 401);
+
+    const changed = await app.inject({
+      method: "PATCH",
+      url: "/api/auth/password",
+      headers: { authorization: `Bearer ${firstToken}` },
+      payload: { currentPassword: password, newPassword: "newpassword456" }
+    });
+    assert.equal(changed.statusCode, 200);
+    const rotatedToken = changed.json().token as string;
+    assert.ok(rotatedToken);
+
+    for (const token of [firstToken, secondToken]) {
+      const revoked = await app.inject({
+        method: "GET",
+        url: "/api/auth/me",
+        headers: { authorization: `Bearer ${token}` }
+      });
+      assert.equal(revoked.statusCode, 401);
+    }
+
+    const active = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${rotatedToken}` }
+    });
+    assert.equal(active.statusCode, 200);
+    assert.equal(active.json().user.email, email);
+
+    const signedOut = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/sessions",
+      headers: { authorization: `Bearer ${rotatedToken}` }
+    });
+    assert.equal(signedOut.statusCode, 204);
+
+    const afterSignOut = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${rotatedToken}` }
+    });
+    assert.equal(afterSignOut.statusCode, 401);
+  } finally {
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("guest knowledge base merges into the account on register", async () => {
+  const guestId = `test-guest-merge-${Date.now()}`;
+  const email = `${guestId}@example.com`;
+  const guestHeaders = { "x-user-id": guestId };
+
+  try {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/knowledge-bases",
+      headers: guestHeaders,
+      payload: { name: "访客知识库", description: "注册后应合并" }
+    });
+    assert.equal(created.statusCode, 201);
+    const knowledgeBaseId = created.json().knowledgeBase.id as string;
+
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      headers: guestHeaders,
+      payload: { email, password: "password123" }
+    });
+    assert.equal(registered.statusCode, 201);
+    const token = registered.json().token as string;
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/knowledge-bases",
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(list.statusCode, 200);
+    assert.ok(
+      (list.json().knowledgeBases as Array<{ id: string }>).some(
+        (item) => item.id === knowledgeBaseId
+      )
+    );
+
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/knowledge-bases/${knowledgeBaseId}`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(detail.statusCode, 200);
+  } finally {
+    await prisma.user.deleteMany({ where: { OR: [{ email }, { id: guestId }] } });
+  }
+});
+
 test("usage summary aggregates this week's tokens and models", async () => {
   const userId = `test-usage-${Date.now()}`;
   const headers = { "x-user-id": userId };

@@ -203,10 +203,10 @@ export async function updatePrompt(id: string, input: Partial<Pick<PromptTemplat
 }
 export async function deletePrompt(id: string) { await apiFetch(`/api/prompts/${id}`, { method: "DELETE" }); }
 
-export async function register(input: { email: string; password: string; name?: string }) {
+export async function register(input: { email: string; password: string; name?: string; rememberMe?: boolean }) {
   return authenticate("/api/auth/register", input);
 }
-export async function login(input: { email: string; password: string }) {
+export async function login(input: { email: string; password: string; rememberMe?: boolean }) {
   return authenticate("/api/auth/login", input);
 }
 async function authenticate(path: string, input: object) {
@@ -216,12 +216,36 @@ async function authenticate(path: string, input: object) {
   return payload.user;
 }
 export async function fetchCurrentUser() {
-  const response = await apiFetch("/api/auth/me");
-  return ((await response.json()) as { user: AuthUser }).user;
+  try {
+    const response = await apiFetch("/api/auth/me");
+    return ((await response.json()) as { user: AuthUser }).user;
+  } catch (error) {
+    if ((error as { status?: number }).status === 401) removeStorage(tokenKey);
+    throw error;
+  }
+}
+export async function changePassword(input: { currentPassword: string; newPassword: string }) {
+  const response = await apiFetch("/api/auth/password", {
+    method: "PATCH",
+    body: JSON.stringify(input)
+  });
+  const payload = await response.json() as { token: string; user: AuthUser };
+  writeStorage(tokenKey, payload.token);
+  return payload.user;
 }
 export async function logout() {
-  await apiFetch("/api/auth/session", { method: "DELETE" });
-  removeStorage(tokenKey);
+  try {
+    await apiFetch("/api/auth/session", { method: "DELETE" });
+  } finally {
+    removeStorage(tokenKey);
+  }
+}
+export async function logoutAllSessions() {
+  try {
+    await apiFetch("/api/auth/sessions", { method: "DELETE" });
+  } finally {
+    removeStorage(tokenKey);
+  }
 }
 export function hasAuthToken() { return Boolean(readStorage(tokenKey)); }
 
@@ -275,5 +299,7 @@ async function ensureOk(response: Response) {
     const payload = JSON.parse(body) as { message?: string; error?: string | object };
     message = typeof payload.error === "string" ? payload.error : payload.message ?? "";
   } catch { message = body; }
-  throw new Error(message || `请求失败（${response.status}）`);
+  const error = new Error(message || `请求失败（${response.status}）`) as Error & { status?: number };
+  error.status = response.status;
+  throw error;
 }
