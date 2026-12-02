@@ -29,6 +29,7 @@ import {
   fetchAuthAudit,
   fetchAuthProviders,
   fetchAuthSessions,
+  fetchOAuthAccounts,
   login,
   logout,
   logoutAllSessions,
@@ -37,10 +38,13 @@ import {
   requestPasswordReset,
   resetPassword,
   revokeAuthSession,
+  startGithubLink,
   startGithubLogin,
+  unlinkGithub,
   type AuthAuditEntry,
   type AuthSessionSummary,
-  type AuthUser
+  type AuthUser,
+  type OAuthAccountSummary
 } from "../services/api";
 import "./account-dialog.css";
 
@@ -88,6 +92,8 @@ const deleteConfirmation = ref("");
 const deleteError = ref("");
 const showDeletePassword = ref(false);
 const providers = ref<{ github: boolean }>({ github: false });
+const oauthAccounts = ref<OAuthAccountSummary[]>([]);
+const isLoadingOAuth = ref(false);
 
 useModalFocus(toRef(props, "open"), dialog, undefined, emailInput);
 
@@ -118,6 +124,9 @@ const canChangePassword = computed(
     currentPassword.value !== newPassword.value &&
     !busy.value
 );
+const githubAccount = computed(
+  () => oauthAccounts.value.find((account) => account.provider === "github") ?? null
+);
 
 watch(
   () => props.open,
@@ -145,6 +154,7 @@ watch(
     deleteError.value = "";
     showDeletePassword.value = false;
     void loadProviders();
+    if (props.user) void loadOAuthAccounts();
     if (props.resetToken) {
       mode.value = "reset";
       activeResetToken.value = props.resetToken;
@@ -336,6 +346,37 @@ async function loadProviders() {
   }
 }
 
+async function loadOAuthAccounts() {
+  if (!props.user) {
+    oauthAccounts.value = [];
+    return;
+  }
+  isLoadingOAuth.value = true;
+  try {
+    oauthAccounts.value = await fetchOAuthAccounts();
+  } catch {
+    oauthAccounts.value = [];
+  } finally {
+    isLoadingOAuth.value = false;
+  }
+}
+
+async function unlinkGithubAccount() {
+  if (!window.confirm("确定解绑 GitHub？解绑后只能使用邮箱密码登录。")) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await unlinkGithub();
+    await loadOAuthAccounts();
+    notice.value = "GitHub 已解绑。";
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : "解绑 GitHub 失败。";
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function loadSecurity() {
   securityLoading.value = true;
   try {
@@ -470,7 +511,12 @@ const auditLabels: Record<string, string> = {
   email_verified: "完成邮箱验证",
   session_revoked: "撤销登录设备",
   data_export: "导出账号数据",
-  account_deleted: "注销账号"
+  account_deleted: "注销账号",
+  oauth_login: "GitHub 登录",
+  oauth_register: "GitHub 注册",
+  oauth_link: "绑定 GitHub",
+  oauth_unlink: "解绑 GitHub",
+  oauth_error: "GitHub 登录失败"
 };
 
 function auditLabel(event: string) {
@@ -518,6 +564,24 @@ function auditLabel(event: string) {
             <div>
               <strong>云同步已开启</strong>
               <small>会话、分组、附件、知识库和提示词均按账户隔离。</small>
+            </div>
+          </div>
+
+          <div class="account-methods">
+            <div class="account-method">
+              <div>
+                <strong>邮箱密码</strong>
+                <small>{{ user.hasPassword ? "已设置本地密码" : "未设置本地密码，可通过登录页“忘记密码”设置" }}</small>
+              </div>
+              <span class="account-method-state" :class="{ active: user.hasPassword }">{{ user.hasPassword ? "已启用" : "未设置" }}</span>
+            </div>
+            <div class="account-method">
+              <div>
+                <strong>GitHub</strong>
+                <small>{{ isLoadingOAuth ? "正在读取绑定状态" : githubAccount ? `@${githubAccount.login}` : "未绑定" }}</small>
+              </div>
+              <button v-if="githubAccount" type="button" :disabled="busy" @click="unlinkGithubAccount">解绑</button>
+              <button v-else-if="providers.github" type="button" :disabled="busy" @click="startGithubLink">绑定</button>
             </div>
           </div>
 

@@ -360,6 +360,83 @@ test("github oauth start sets state and callback rejects invalid state", async (
   assert.equal(callbackLocation.searchParams.get("status"), "error");
 });
 
+test("github account binding can be started and unlinked safely", async () => {
+  const email = `cai-oauth-bind-${Date.now()}@example.com`;
+  const password = "Cai-Oauth-Pass-2026";
+  let userId = "";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password }
+    });
+    assert.equal(registered.statusCode, 201);
+    userId = registered.json().user.id as string;
+    const session = cookieValue(registered, "cai_session");
+    const csrf = await csrfPair();
+
+    const linkStart = await app.inject({
+      method: "GET",
+      url: "/api/auth/oauth/github/start?mode=link",
+      headers: { cookie: `cai_session=${session}` }
+    });
+    assert.equal(linkStart.statusCode, 302);
+    assert.equal(cookieValue(linkStart, "cai_oauth_link"), userId);
+
+    await prisma.oAuthAccount.create({
+      data: {
+        userId,
+        provider: "github",
+        providerAccountId: `test-${Date.now()}`,
+        login: "test-user",
+        email
+      }
+    });
+
+    const accounts = await app.inject({
+      method: "GET",
+      url: "/api/auth/oauth/accounts",
+      headers: { cookie: `cai_session=${session}` }
+    });
+    assert.equal(accounts.statusCode, 200);
+    assert.equal(accounts.json().accounts[0].provider, "github");
+
+    const unlinked = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/oauth/github",
+      headers: authHeaders(session, csrf)
+    });
+    assert.equal(unlinked.statusCode, 204);
+    assert.equal(await prisma.oAuthAccount.count({ where: { userId } }), 0);
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: null }
+    });
+    await prisma.oAuthAccount.create({
+      data: {
+        userId,
+        provider: "github",
+        providerAccountId: `test-${Date.now()}-blocked`,
+        login: "only-oauth",
+        email
+      }
+    });
+
+    const blocked = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/oauth/github",
+      headers: authHeaders(session, csrf)
+    });
+    assert.equal(blocked.statusCode, 409);
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
 test("password change rotates sessions and revokes other devices", async () => {
   const email = `cai-auth-${Date.now()}@example.com`;
   const password = "Cai-Test-Pass-2026";

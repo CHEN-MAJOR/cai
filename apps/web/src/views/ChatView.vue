@@ -246,11 +246,14 @@ async function initializeAuth() {
   if (params.get("oauth") === "github") {
     const status = params.get("status");
     const message = params.get("message");
+    const action = params.get("action");
     showAuthNotice(
-      status === "success" ? "GitHub 登录成功。" : message || "GitHub 登录失败，请重试。",
+      status === "success"
+        ? action === "link" ? "GitHub 已绑定到当前账号。" : "GitHub 登录成功。"
+        : message || "GitHub 登录失败，请重试。",
       status !== "success"
     );
-    removeQueryParams("oauth", "status", "message");
+    removeQueryParams("oauth", "status", "message", "action");
   }
 
   if (verifyToken) {

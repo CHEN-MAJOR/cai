@@ -9,13 +9,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const response = await request.get("http://127.0.0.1:4000/api/conversations", {
+  const response = await request.get("http://127.0.0.1:4100/api/conversations", {
     headers: { "x-user-id": guestId }
   });
   if (!response.ok()) return;
   const payload = await response.json() as { conversations: Array<{ id: string }> };
   for (const conversation of payload.conversations) {
-    await request.delete(`http://127.0.0.1:4000/api/conversations/${conversation.id}`, {
+    await request.delete(`http://127.0.0.1:4100/api/conversations/${conversation.id}`, {
       headers: { "x-user-id": guestId }
     });
   }
@@ -74,7 +74,7 @@ test("registered user can export data and delete the account", async ({ page, re
   await expect(dialog).toBeHidden();
   await expect(page.locator(".profile-card")).toContainText("本地访客");
 
-  const login = await request.post("http://127.0.0.1:4000/api/auth/login", {
+  const login = await request.post("http://127.0.0.1:4100/api/auth/login", {
     data: { email, password }
   });
   expect(login.status()).toBe(401);

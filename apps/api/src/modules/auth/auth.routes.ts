@@ -67,8 +67,12 @@ const oauthCallbackQuery = z.object({
   error: z.string().max(200).optional(),
   error_description: z.string().max(500).optional()
 });
+const oauthStartQuery = z.object({
+  mode: z.enum(["login", "link"]).optional()
+});
 
 const OAUTH_STATE_COOKIE = "cai_oauth_state";
+const OAUTH_LINK_COOKIE = "cai_oauth_link";
 const OAUTH_STATE_PATH = "/api/auth/oauth";
 
 const registerLimit = env.NODE_ENV === "test" ? 1_000 : 5;
@@ -251,13 +255,88 @@ export async function authRoutes(app: FastifyInstance) {
     github: githubOAuthConfigured()
   }));
 
+  app.get("/auth/oauth/accounts", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+    const accounts = await prisma.oAuthAccount.findMany({
+      where: { userId: session.user.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        provider: true,
+        login: true,
+        email: true,
+        avatarUrl: true,
+        createdAt: true
+      }
+    });
+    return {
+      accounts: accounts.map((account) => ({
+        ...account,
+        createdAt: account.createdAt.toISOString()
+      }))
+    };
+  });
+
+  app.delete("/auth/oauth/github", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+
+    const linked = await prisma.oAuthAccount.findFirst({
+      where: { userId: session.user.id, provider: "github" }
+    });
+
+    if (!linked) {
+      return reply.code(404).send({ error: "尚未绑定 GitHub。" });
+    }
+
+    if (!session.user.passwordHash) {
+      const otherLinks = await prisma.oAuthAccount.count({
+        where: { userId: session.user.id, provider: { not: "github" } }
+      });
+      if (otherLinks === 0) {
+        return reply.code(409).send({
+          error: "这是当前账号唯一的登录方式。请先通过“忘记密码”设置本地密码，再解绑 GitHub。"
+        });
+      }
+    }
+
+    await prisma.oAuthAccount.delete({ where: { id: linked.id } });
+    await recordAuthEvent(request, {
+      event: "oauth_unlink",
+      success: true,
+      userId: session.user.id,
+      email: session.user.email,
+      metadata: { provider: "github" }
+    });
+    return reply.code(204).send();
+  });
+
   app.get(
     "/auth/oauth/github/start",
     { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
-    async (_request, reply) => {
+    async (request, reply) => {
       if (!githubOAuthConfigured()) {
         return reply.code(503).send({ error: "GitHub 登录尚未配置。" });
       }
+      const parsed = oauthStartQuery.safeParse(request.query);
+      const mode = parsed.success ? parsed.data.mode ?? "login" : "login";
+
+      if (mode === "link") {
+        const session = await findSession(request);
+        if (!session) {
+          return redirectOAuth(reply, "error", "请先登录后再绑定 GitHub。");
+        }
+        reply.setCookie(OAUTH_LINK_COOKIE, session.user.id, {
+          path: OAUTH_STATE_PATH,
+          httpOnly: true,
+          sameSite: "lax",
+          secure: cookieSecure(),
+          maxAge: 10 * 60
+        });
+      } else {
+        reply.clearCookie(OAUTH_LINK_COOKIE, { path: OAUTH_STATE_PATH });
+      }
+
       const state = randomToken(24);
       reply.setCookie(OAUTH_STATE_COOKIE, state, {
         path: OAUTH_STATE_PATH,
@@ -280,7 +359,9 @@ export async function authRoutes(app: FastifyInstance) {
 
       const parsed = oauthCallbackQuery.safeParse(request.query);
       const stateCookie = request.cookies[OAUTH_STATE_COOKIE];
+      const linkUserId = request.cookies[OAUTH_LINK_COOKIE];
       reply.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_PATH });
+      reply.clearCookie(OAUTH_LINK_COOKIE, { path: OAUTH_STATE_PATH });
 
       if (!parsed.success) {
         return redirectOAuth(reply, "error", "GitHub 回调参数无效。");
@@ -332,6 +413,69 @@ export async function authRoutes(app: FastifyInstance) {
 
       let user;
       let event: "oauth_login" | "oauth_register" | "oauth_link" = "oauth_login";
+
+      if (linkUserId) {
+        const session = await findSession(request);
+        if (!session || session.user.id !== linkUserId) {
+          await recordAuthEvent(request, {
+            event: "oauth_error",
+            success: false,
+            metadata: { provider: "github", reason: "link_session_expired" }
+          });
+          return redirectOAuth(reply, "error", "登录已过期，请重新登录后再绑定 GitHub。");
+        }
+
+        const existingLink = await prisma.oAuthAccount.findUnique({
+          where: {
+            provider_providerAccountId: {
+              provider: "github",
+              providerAccountId: identity.providerAccountId
+            }
+          }
+        });
+        if (existingLink && existingLink.userId !== session.user.id) {
+          await recordAuthEvent(request, {
+            event: "oauth_error",
+            success: false,
+            userId: session.user.id,
+            email: session.user.email,
+            metadata: { provider: "github", reason: "github_already_linked" }
+          });
+          return redirectOAuth(reply, "error", "该 GitHub 账号已经绑定其他 CAI 账号。");
+        }
+
+        if (existingLink) {
+          await prisma.oAuthAccount.update({
+            where: { id: existingLink.id },
+            data: {
+              login: identity.login,
+              email: identity.email,
+              avatarUrl: identity.avatarUrl
+            }
+          });
+        } else {
+          await prisma.oAuthAccount.create({
+            data: {
+              userId: session.user.id,
+              provider: "github",
+              providerAccountId: identity.providerAccountId,
+              login: identity.login,
+              email: identity.email,
+              avatarUrl: identity.avatarUrl
+            }
+          });
+        }
+
+        await recordAuthEvent(request, {
+          event: "oauth_link",
+          success: true,
+          userId: session.user.id,
+          email: session.user.email,
+          metadata: { provider: "github", login: identity.login }
+        });
+        return redirectOAuth(reply, "success", undefined, "link");
+      }
+
       const linked = await prisma.oAuthAccount.findUnique({
         where: {
           provider_providerAccountId: {
@@ -700,7 +844,7 @@ export async function authRoutes(app: FastifyInstance) {
       const session = await requireSession(request, reply);
       if (!session) return;
 
-      const [conversations, groups, prompts, knowledgeBases, auditLogs] = await Promise.all([
+      const [conversations, groups, prompts, knowledgeBases, auditLogs, oauthAccounts] = await Promise.all([
         prisma.conversation.findMany({
           where: { userId: session.user.id },
           orderBy: { createdAt: "asc" },
@@ -747,6 +891,16 @@ export async function authRoutes(app: FastifyInstance) {
             success: true,
             ipAddress: true,
             userAgent: true,
+            createdAt: true
+          }
+        }),
+        prisma.oAuthAccount.findMany({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "asc" },
+          select: {
+            provider: true,
+            login: true,
+            email: true,
             createdAt: true
           }
         })
@@ -820,7 +974,8 @@ export async function authRoutes(app: FastifyInstance) {
           updatedAt: base.updatedAt,
           documents: base.documents
         })),
-        auditLogs
+        auditLogs,
+        oauthAccounts
       };
     }
   );
@@ -888,12 +1043,14 @@ export async function authRoutes(app: FastifyInstance) {
 function redirectOAuth(
   reply: FastifyReply,
   status: "success" | "error",
-  message?: string
+  message?: string,
+  action?: "link"
 ) {
   const url = new URL(env.APP_PUBLIC_URL);
   url.searchParams.set("oauth", "github");
   url.searchParams.set("status", status);
   if (message) url.searchParams.set("message", message);
+  if (action) url.searchParams.set("action", action);
   return reply.redirect(url.toString());
 }
 
@@ -988,12 +1145,14 @@ function publicUser(user: {
   name: string | null;
   email: string | null;
   emailVerified?: boolean;
+  passwordHash?: string | null;
 }) {
   return {
     id: user.id,
     name: user.name,
     email: user.email,
-    emailVerified: Boolean(user.emailVerified)
+    emailVerified: Boolean(user.emailVerified),
+    hasPassword: Boolean(user.passwordHash)
   };
 }
 

@@ -25,6 +25,14 @@ export interface AuthUser {
   name: string | null;
   email: string | null;
   emailVerified: boolean;
+  hasPassword: boolean;
+}
+export interface OAuthAccountSummary {
+  provider: string;
+  login: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
 }
 export interface AuthSessionSummary {
   id: string;
@@ -350,6 +358,16 @@ export async function fetchAuthProviders() {
 }
 export function startGithubLogin() {
   window.location.href = `${API_BASE_URL}/api/auth/oauth/github/start`;
+}
+export function startGithubLink() {
+  window.location.href = `${API_BASE_URL}/api/auth/oauth/github/start?mode=link`;
+}
+export async function fetchOAuthAccounts() {
+  const response = await apiFetch("/api/auth/oauth/accounts");
+  return ((await response.json()) as { accounts: OAuthAccountSummary[] }).accounts;
+}
+export async function unlinkGithub() {
+  await apiFetch("/api/auth/oauth/github", { method: "DELETE" });
 }
 export async function logout() {
   try {

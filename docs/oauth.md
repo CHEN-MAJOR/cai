@@ -77,6 +77,30 @@ GET /api/auth/oauth/github/callback?code=...&state=...
 - GitHub 账号会保存到 `OAuthAccount` 表
 - 登录成功后仍使用 CAI 自己的 HttpOnly Cookie 会话，不把 GitHub token 返回前端
 
+## 账号绑定与解绑
+
+登录后可以在账户面板的“登录方式”中：
+
+- 查看 GitHub 绑定状态
+- 主动绑定 GitHub
+- 解绑 GitHub
+
+绑定流程会复用 OAuth 授权，但回调会校验当前登录会话，并把 GitHub 账号绑定到当前 CAI 用户，而不是创建新账号。
+
+解绑保护：
+
+- 如果账号已经设置本地密码，可以正常解绑
+- 如果账号没有本地密码，且 GitHub 是唯一登录方式，会拒绝解绑
+- 需要先通过“忘记密码”设置本地密码，再解绑 GitHub
+
+相关接口：
+
+```text
+GET /api/auth/oauth/accounts
+GET /api/auth/oauth/github/start?mode=link
+DELETE /api/auth/oauth/github
+```
+
 ## 密码与找回
 
 GitHub 创建的账号没有本地密码。
@@ -97,11 +121,11 @@ GitHub 创建的账号没有本地密码。
 
 - `oauth_login`：已有绑定账号登录
 - `oauth_register`：首次 GitHub 登录并创建账号
-- `oauth_link`：绑定到已有已验证邮箱账号
+- `oauth_link`：登录或主动绑定 GitHub
+- `oauth_unlink`：解绑 GitHub
 - `oauth_error`：授权失败、state 失效、邮箱不可用等
 
 ## 当前限制
 
-- 暂未提供已登录用户在账户面板中主动绑定/解绑 GitHub 的界面
+- 暂未提供 Google、微信、QQ、Apple 等 provider
 - 本地开发需要 GitHub OAuth App 的回调地址与 `GITHUB_OAUTH_REDIRECT_URI` 完全一致
-- 微信、QQ、Google、Apple 等 provider 尚未接入

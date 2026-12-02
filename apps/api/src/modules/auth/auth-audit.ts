@@ -20,6 +20,7 @@ export type AuthEvent =
   | "oauth_login"
   | "oauth_register"
   | "oauth_link"
+  | "oauth_unlink"
   | "oauth_error";
 
 export async function recordAuthEvent(

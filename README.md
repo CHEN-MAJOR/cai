@@ -332,6 +332,7 @@ WEEKLY_TOKEN_QUOTA=1000000
 - 注册登录后，会话、分组、附件、知识库和提示词归到账号
 - 登录时会把访客数据合并到账号
 - 支持邮箱密码登录和 GitHub OAuth 登录
+- 支持 GitHub 主动绑定和解绑
 - 可选择保持登录 30 天，不勾选则为 1 天
 - 登录会话保存在 `HttpOnly + SameSite=Lax` Cookie 中，前端无法读取令牌
 - 所有写操作同时校验来源和 CSRF Token
