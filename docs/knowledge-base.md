@@ -107,5 +107,6 @@ USER_STORAGE_QUOTA_MB=1024
 ## 数据位置
 
 - 知识库、文档和片段保存在 MySQL
-- 上传的原始文件保存在 `apps/api/uploads/knowledge`
+- 默认把上传的原始文件保存在 `apps/api/uploads/knowledge`
+- 配置 `STORAGE_DRIVER=s3` 后保存到 S3 / MinIO 兼容对象存储
 - 删除知识库或文档时会同步删除对应文件和片段

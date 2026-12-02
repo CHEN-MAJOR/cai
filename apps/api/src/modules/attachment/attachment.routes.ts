@@ -1,6 +1,4 @@
 import type { FastifyInstance } from "fastify";
-import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -10,11 +8,11 @@ import {
   validateFileSignature
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
+import { deleteStoredFile, putStoredFile } from "../../lib/object-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import { assertStorageQuota } from "../../lib/storage.js";
 
 const attachmentParams = z.object({ id: z.string().min(1).max(191) });
-const uploadDirectory = path.resolve(process.cwd(), "uploads");
 
 export async function attachmentRoutes(app: FastifyInstance) {
   app.post("/attachments", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
@@ -36,10 +34,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
 
     await assertStorageQuota(user.id, buffer.length);
 
-    await mkdir(uploadDirectory, { recursive: true });
-    const storageName = `${randomUUID()}${extension}`;
-    const storagePath = path.join(uploadDirectory, storageName);
-    await writeFile(storagePath, buffer);
+    const storagePath = await putStoredFile(buffer, extension, "attachments", part.mimetype);
 
     try {
       const extractedText = await extractText(buffer, extension);
@@ -56,7 +51,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
       });
       return reply.code(201).send({ attachment: mapAttachment(attachment) });
     } catch (error) {
-      await unlink(storagePath).catch(() => undefined);
+      await deleteStoredFile(storagePath);
       request.log.warn(error);
       return reply.code(422).send({ error: "无法解析该文件，请确认文件没有损坏或加密。" });
     }
@@ -69,7 +64,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
     const attachment = await prisma.attachment.findFirst({ where: { id: params.data.id, userId: user.id, messageId: null } });
     if (!attachment) return reply.code(404).send({ error: "附件不存在或已经关联消息。" });
     await prisma.attachment.delete({ where: { id: attachment.id } });
-    await unlink(attachment.storagePath).catch(() => undefined);
+    await deleteStoredFile(attachment.storagePath);
     return reply.code(204).send();
   });
 }

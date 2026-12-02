@@ -4,8 +4,6 @@ import type {
 } from "@cai/shared";
 import type { KnowledgeBase, KnowledgeDocument, Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
-import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -17,6 +15,7 @@ import {
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
 import { enqueueDocumentIndexing } from "../../lib/jobs.js";
+import { deleteStoredFile, deleteStoredFiles, putStoredFile } from "../../lib/object-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import { assertStorageQuota } from "../../lib/storage.js";
 import { embedTexts, getEmbeddingConfig } from "./embedding.js";
@@ -45,12 +44,6 @@ const searchSchema = z.object({
 const reindexSchema = z.object({
   force: z.boolean().optional()
 });
-
-const knowledgeUploadDirectory = path.resolve(
-  process.cwd(),
-  "uploads",
-  "knowledge"
-);
 
 export async function knowledgeRoutes(app: FastifyInstance) {
   app.get("/knowledge-bases", async (request) => {
@@ -154,9 +147,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
     await prisma.knowledgeBase.delete({ where: { id: base.id } });
-    await Promise.all(
-      base.documents.map((document) => safeUnlink(document.storagePath))
-    );
+    await deleteStoredFiles(base.documents.map((document) => document.storagePath));
     return reply.code(204).send();
   });
 
@@ -191,10 +182,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
 
       await assertStorageQuota(user.id, buffer.length);
 
-      await mkdir(knowledgeUploadDirectory, { recursive: true });
-      const storageName = `${randomUUID()}${extension}`;
-      const storagePath = path.join(knowledgeUploadDirectory, storageName);
-      await writeFile(storagePath, buffer);
+      const storagePath = await putStoredFile(buffer, extension, "knowledge", part.mimetype);
 
       try {
         const extractedText = (await extractText(buffer, extension)).slice(
@@ -235,7 +223,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
         }
         return reply.code(201).send({ document: mapDocumentWithCount(document) });
       } catch (error) {
-        await unlink(storagePath).catch(() => undefined);
+        await deleteStoredFile(storagePath);
         request.log.warn(error);
         return reply.code(422).send({ error: "无法解析该文件，请确认文件没有损坏或加密。" });
       }
@@ -314,7 +302,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     if (!document) return reply.code(404).send({ error: "文档不存在。" });
 
     await prisma.knowledgeDocument.delete({ where: { id: document.id } });
-    await safeUnlink(document.storagePath);
+    await deleteStoredFile(document.storagePath);
     return reply.code(204).send();
   });
 
@@ -489,8 +477,4 @@ function mapDocumentWithCount(
     chunkCount: document.chunkCount,
     createdAt: document.createdAt.toISOString()
   };
-}
-
-async function safeUnlink(storagePath: string | null) {
-  if (storagePath) await unlink(storagePath).catch(() => undefined);
 }

@@ -367,8 +367,24 @@ MAIL_FROM="CAI <no-reply@example.com>"
 ### 存储
 
 - 会话、消息、知识库、文档和片段保存在 MySQL
-- 附件和知识库原始文件保存在 `apps/api/uploads`
-- 数据库和附件可通过脚本备份
+- 默认把附件和知识库原始文件保存在 `apps/api/uploads`
+- 可切换为 S3 / MinIO 等兼容对象存储
+- 账号级存储配额可限制文件总量
+- 数据库和本地附件可通过脚本备份；使用 S3 时需单独备份 bucket
+
+S3 配置：
+
+```env
+STORAGE_DRIVER="s3"
+S3_ENDPOINT="https://s3.example.com"
+S3_REGION="us-east-1"
+S3_BUCKET="cai"
+S3_ACCESS_KEY_ID=""
+S3_SECRET_ACCESS_KEY=""
+S3_FORCE_PATH_STYLE=true
+```
+
+bucket 需要提前创建，且不要开放公共读权限。
 
 ### 限流
 

@@ -263,6 +263,37 @@ API 的 5xx 和未捕获异常会上报 Sentry。默认不发送请求体、Cook
 
 生产环境必须保持 Redis 可用。`REDIS_REQUIRED=true` 时，Redis 不可用会让 `/health/ready` 返回 `503`。
 
+## 对象存储
+
+默认使用本地卷：
+
+```env
+STORAGE_DRIVER=local
+```
+
+附件和知识库原始文件保存在 `cai_uploads` 卷。
+
+如果要使用外部 S3 / MinIO：
+
+```env
+STORAGE_DRIVER=s3
+S3_ENDPOINT="https://s3.example.com"
+S3_REGION="us-east-1"
+S3_BUCKET="cai"
+S3_ACCESS_KEY_ID=""
+S3_SECRET_ACCESS_KEY=""
+S3_FORCE_PATH_STYLE=true
+```
+
+要求：
+
+- bucket 已提前创建
+- bucket 不开放公共读
+- API 和 worker 都能访问该 endpoint
+- 使用 S3 时，数据库备份脚本不再覆盖对象文件，需要单独备份 bucket
+
+对象存储启用后，删除附件、删除知识库、注销账号都会同步删除 S3 对象。
+
 ## Token 配额
 
 `WEEKLY_TOKEN_QUOTA` 现在会在聊天入口强制校验：

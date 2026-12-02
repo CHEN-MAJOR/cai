@@ -168,6 +168,13 @@ const envSchema = z.object({
   WEB_FETCH_MAX_CHARS: z.coerce.number().int().min(1_000).max(100_000).default(20_000),
   WEEKLY_TOKEN_QUOTA: z.coerce.number().int().min(0).max(1_000_000_000).default(0),
   USER_STORAGE_QUOTA_MB: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  S3_ENDPOINT: optionalUrl,
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET: optionalString,
+  S3_ACCESS_KEY_ID: optionalString,
+  S3_SECRET_ACCESS_KEY: optionalString,
+  S3_FORCE_PATH_STYLE: booleanValue.default(true),
   SSE_HEARTBEAT_MS: z.coerce.number().int().min(5_000).max(60_000).default(15_000)
 });
 

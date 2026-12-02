@@ -1,6 +1,5 @@
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
-import { unlink } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { env } from "../../config/env.js";
@@ -20,6 +19,7 @@ import {
 import { resolveUser } from "../../lib/identity.js";
 import { enqueueEmail } from "../../lib/jobs.js";
 import { mailConfigured } from "../../lib/mailer.js";
+import { deleteStoredFiles } from "../../lib/object-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import { recordAuthEvent } from "./auth-audit.js";
 import { consumeAuthToken, createAuthToken } from "./auth-tokens.js";
@@ -686,7 +686,7 @@ export async function authRoutes(app: FastifyInstance) {
       });
 
       clearSessionCookie(reply);
-      await Promise.allSettled(files.map((file) => unlink(file)));
+      await deleteStoredFiles(files);
       await recordAuthEvent(request, {
         event: "account_deleted",
         success: true

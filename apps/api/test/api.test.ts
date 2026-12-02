@@ -17,6 +17,7 @@ import {
 } from "../src/modules/web/web-search.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
 import { enqueueEmail } from "../src/lib/jobs.js";
+import { deleteStoredFile, putStoredFile } from "../src/lib/object-storage.js";
 import { isStorageQuotaExceeded } from "../src/lib/storage.js";
 import { buildToolDefinitions, executeTool } from "../src/modules/tools/tools.js";
 import { isQuotaExceeded } from "../src/modules/usage/quota.js";
@@ -109,6 +110,22 @@ test("storage quota helper enforces account limits", () => {
   assert.equal(isStorageQuotaExceeded(1024 * 1024 - 1, 1, 1), false);
   assert.equal(isStorageQuotaExceeded(1024 * 1024, 1, 1), true);
   assert.equal(isStorageQuotaExceeded(2 * 1024 * 1024, 0, 1), true);
+});
+
+test("local object storage writes and deletes files", async () => {
+  const storagePath = await putStoredFile(
+    Buffer.from("storage-test", "utf8"),
+    ".txt",
+    "attachments",
+    "text/plain"
+  );
+  try {
+    assert.equal(storagePath.startsWith("s3://"), false);
+    assert.equal(existsSync(storagePath), true);
+  } finally {
+    await deleteStoredFile(storagePath);
+  }
+  assert.equal(existsSync(storagePath), false);
 });
 
 test("model catalog exposes at least one usable model", async () => {
