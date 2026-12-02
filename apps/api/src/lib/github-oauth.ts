@@ -89,7 +89,7 @@ export async function fetchGithubIdentity(accessToken: string) {
     login: profile.login,
     name: profile.name?.trim() || profile.login,
     email,
-    emailVerified: Boolean(verified?.email),
+    emailVerified: Boolean(verified?.email || profile.email),
     avatarUrl: profile.avatar_url ?? null
   };
 }

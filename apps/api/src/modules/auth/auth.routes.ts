@@ -304,7 +304,7 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "state_invalid" }
         });
-        return redirectOAuth(reply, "error", "登录状态已过期，请重新尝试。");
+        return redirectOAuth(reply, "error", "登录状态已过期，请确认访问域名与 OAuth 回调域名一致后重试。");
       }
 
       let identity: Awaited<ReturnType<typeof fetchGithubIdentity>>;
@@ -327,7 +327,7 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "email_unavailable" }
         });
-        return redirectOAuth(reply, "error", "GitHub 账号没有可用的验证邮箱。");
+        return redirectOAuth(reply, "error", "GitHub 账号没有可用的验证邮箱。请在 GitHub 中设置公开邮箱，或为 GitHub App 开启 Email addresses 读取权限。");
       }
 
       let user;
