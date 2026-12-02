@@ -5,6 +5,7 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import {
   clearSessionCookie,
+  cookieSecure,
   EMAIL_VERIFICATION_TTL_MS,
   ensureCsrfToken,
   findSession,
@@ -12,10 +13,17 @@ import {
   lockRemainingSeconds,
   PASSWORD_RESET_TTL_MS,
   randomToken,
+  safeEqual,
   sessionDays,
   sessionTokenFromRequest,
   setSessionCookie
 } from "../../lib/auth.js";
+import {
+  exchangeGithubCode,
+  fetchGithubIdentity,
+  githubAuthorizeUrl,
+  githubOAuthConfigured
+} from "../../lib/github-oauth.js";
 import { resolveUser } from "../../lib/identity.js";
 import { enqueueEmail } from "../../lib/jobs.js";
 import { mailConfigured } from "../../lib/mailer.js";
@@ -53,6 +61,15 @@ const deleteAccountSchema = z.object({
   password: z.string().min(1).max(128),
   confirmation: z.literal("DELETE")
 });
+const oauthCallbackQuery = z.object({
+  code: z.string().max(500).optional(),
+  state: z.string().max(200).optional(),
+  error: z.string().max(200).optional(),
+  error_description: z.string().max(500).optional()
+});
+
+const OAUTH_STATE_COOKIE = "cai_oauth_state";
+const OAUTH_STATE_PATH = "/api/auth/oauth";
 
 const registerLimit = env.NODE_ENV === "test" ? 1_000 : 5;
 const loginLimit = env.NODE_ENV === "test" ? 1_000 : 10;
@@ -60,6 +77,7 @@ const passwordLimit = env.NODE_ENV === "test" ? 1_000 : 10;
 const forgotLimit = env.NODE_ENV === "test" ? 1_000 : 5;
 const verifyLimit = env.NODE_ENV === "test" ? 1_000 : 10;
 const accountDataLimit = env.NODE_ENV === "test" ? 1_000 : 3;
+const oauthLimit = env.NODE_ENV === "test" ? 1_000 : 20;
 
 const weakPasswords = new Set([
   "1234567890",
@@ -228,6 +246,177 @@ export async function authRoutes(app: FastifyInstance) {
   app.get("/auth/csrf", async (request, reply) => {
     return { csrfToken: ensureCsrfToken(request, reply) };
   });
+
+  app.get("/auth/providers", async () => ({
+    github: githubOAuthConfigured()
+  }));
+
+  app.get(
+    "/auth/oauth/github/start",
+    { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
+    async (_request, reply) => {
+      if (!githubOAuthConfigured()) {
+        return reply.code(503).send({ error: "GitHub 登录尚未配置。" });
+      }
+      const state = randomToken(24);
+      reply.setCookie(OAUTH_STATE_COOKIE, state, {
+        path: OAUTH_STATE_PATH,
+        httpOnly: true,
+        sameSite: "lax",
+        secure: cookieSecure(),
+        maxAge: 10 * 60
+      });
+      return reply.redirect(githubAuthorizeUrl(state));
+    }
+  );
+
+  app.get(
+    "/auth/oauth/github/callback",
+    { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      if (!githubOAuthConfigured()) {
+        return redirectOAuth(reply, "error", "GitHub 登录尚未配置。");
+      }
+
+      const parsed = oauthCallbackQuery.safeParse(request.query);
+      const stateCookie = request.cookies[OAUTH_STATE_COOKIE];
+      reply.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_PATH });
+
+      if (!parsed.success) {
+        return redirectOAuth(reply, "error", "GitHub 回调参数无效。");
+      }
+      if (parsed.data.error) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "github", reason: parsed.data.error }
+        });
+        return redirectOAuth(reply, "error", "GitHub 授权已取消或失败。");
+      }
+      if (
+        !parsed.data.code ||
+        !parsed.data.state ||
+        !stateCookie ||
+        !safeEqual(stateCookie, parsed.data.state)
+      ) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "github", reason: "state_invalid" }
+        });
+        return redirectOAuth(reply, "error", "登录状态已过期，请重新尝试。");
+      }
+
+      let identity: Awaited<ReturnType<typeof fetchGithubIdentity>>;
+      try {
+        const accessToken = await exchangeGithubCode(parsed.data.code);
+        identity = await fetchGithubIdentity(accessToken);
+      } catch (error) {
+        request.log.warn({ err: error }, "github oauth exchange failed");
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "github", reason: "exchange_failed" }
+        });
+        return redirectOAuth(reply, "error", "GitHub 登录失败，请稍后重试。");
+      }
+
+      if (!identity.email || !identity.emailVerified) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "github", reason: "email_unavailable" }
+        });
+        return redirectOAuth(reply, "error", "GitHub 账号没有可用的验证邮箱。");
+      }
+
+      let user;
+      let event: "oauth_login" | "oauth_register" | "oauth_link" = "oauth_login";
+      const linked = await prisma.oAuthAccount.findUnique({
+        where: {
+          provider_providerAccountId: {
+            provider: "github",
+            providerAccountId: identity.providerAccountId
+          }
+        },
+        include: { user: true }
+      });
+
+      if (linked) {
+        user = await prisma.user.update({
+          where: { id: linked.userId },
+          data: { lastLoginAt: new Date() }
+        });
+        await prisma.oAuthAccount.update({
+          where: { id: linked.id },
+          data: {
+            login: identity.login,
+            email: identity.email,
+            avatarUrl: identity.avatarUrl
+          }
+        });
+      } else {
+        const existingUser = await prisma.user.findUnique({
+          where: { email: identity.email }
+        });
+
+        if (existingUser && !existingUser.emailVerified) {
+          await recordAuthEvent(request, {
+            event: "oauth_error",
+            success: false,
+            userId: existingUser.id,
+            email: existingUser.email,
+            metadata: { provider: "github", reason: "local_email_unverified" }
+          });
+          return redirectOAuth(
+            reply,
+            "error",
+            "该邮箱已有账号但尚未验证，请先用邮箱密码登录，再在账户中绑定 GitHub。"
+          );
+        }
+
+        if (existingUser) {
+          user = await prisma.user.update({
+            where: { id: existingUser.id },
+            data: { lastLoginAt: new Date() }
+          });
+          event = "oauth_link";
+        } else {
+          user = await prisma.user.create({
+            data: {
+              email: identity.email,
+              name: identity.name,
+              emailVerified: true,
+              emailVerifiedAt: new Date(),
+              lastLoginAt: new Date()
+            }
+          });
+          event = "oauth_register";
+        }
+
+        await prisma.oAuthAccount.create({
+          data: {
+            userId: user.id,
+            provider: "github",
+            providerAccountId: identity.providerAccountId,
+            login: identity.login,
+            email: identity.email,
+            avatarUrl: identity.avatarUrl
+          }
+        });
+      }
+
+      await createSession(request, reply, user, true);
+      await recordAuthEvent(request, {
+        event,
+        success: true,
+        userId: user.id,
+        email: user.email,
+        metadata: { provider: "github", login: identity.login }
+      });
+      return redirectOAuth(reply, "success");
+    }
+  );
 
   app.patch(
     "/auth/password",
@@ -694,6 +883,18 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(204).send();
     }
   );
+}
+
+function redirectOAuth(
+  reply: FastifyReply,
+  status: "success" | "error",
+  message?: string
+) {
+  const url = new URL(env.APP_PUBLIC_URL);
+  url.searchParams.set("oauth", "github");
+  url.searchParams.set("status", status);
+  if (message) url.searchParams.set("message", message);
+  return reply.redirect(url.toString());
 }
 
 async function issueVerificationEmail(

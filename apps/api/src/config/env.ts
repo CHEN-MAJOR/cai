@@ -82,6 +82,9 @@ const envSchema = z.object({
   SENTRY_DSN: optionalUrl,
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
   APP_VERSION: optionalString,
+  GITHUB_CLIENT_ID: optionalString,
+  GITHUB_CLIENT_SECRET: optionalString,
+  GITHUB_OAUTH_REDIRECT_URI: optionalUrl,
   DATABASE_URL: z.string().optional(),
   AI_PROVIDER: z
     .enum([

@@ -344,6 +344,13 @@ export async function deleteAccount(input: { password: string; confirmation: str
     body: JSON.stringify(input)
   });
 }
+export async function fetchAuthProviders() {
+  const response = await apiFetch("/api/auth/providers");
+  return (await response.json()) as { github: boolean };
+}
+export function startGithubLogin() {
+  window.location.href = `${API_BASE_URL}/api/auth/oauth/github/start`;
+}
 export async function logout() {
   try {
     await apiFetch("/api/auth/session", { method: "DELETE" });

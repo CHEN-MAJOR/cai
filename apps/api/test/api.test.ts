@@ -336,6 +336,30 @@ test("security headers are present on responses", async () => {
   assert.ok(response.headers["cross-origin-resource-policy"]);
 });
 
+test("github oauth start sets state and callback rejects invalid state", async () => {
+  const providers = await app.inject({ method: "GET", url: "/api/auth/providers" });
+  assert.equal(providers.statusCode, 200);
+  assert.equal(providers.json().github, true);
+
+  const start = await app.inject({ method: "GET", url: "/api/auth/oauth/github/start" });
+  assert.equal(start.statusCode, 302);
+  const location = new URL(String(start.headers.location));
+  assert.equal(location.origin, "https://github.com");
+  assert.equal(location.pathname, "/login/oauth/authorize");
+  assert.equal(location.searchParams.get("client_id"), "test-client");
+  assert.ok(location.searchParams.get("state"));
+  assert.ok(cookieValue(start, "cai_oauth_state"));
+
+  const callback = await app.inject({
+    method: "GET",
+    url: "/api/auth/oauth/github/callback?code=test&state=invalid-state"
+  });
+  assert.equal(callback.statusCode, 302);
+  const callbackLocation = new URL(String(callback.headers.location));
+  assert.equal(callbackLocation.searchParams.get("oauth"), "github");
+  assert.equal(callbackLocation.searchParams.get("status"), "error");
+});
+
 test("password change rotates sessions and revokes other devices", async () => {
   const email = `cai-auth-${Date.now()}@example.com`;
   const password = "Cai-Test-Pass-2026";

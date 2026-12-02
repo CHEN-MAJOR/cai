@@ -331,6 +331,7 @@ WEEKLY_TOKEN_QUOTA=1000000
 - 未登录使用本地访客空间
 - 注册登录后，会话、分组、附件、知识库和提示词归到账号
 - 登录时会把访客数据合并到账号
+- 支持邮箱密码登录和 GitHub OAuth 登录
 - 可选择保持登录 30 天，不勾选则为 1 天
 - 登录会话保存在 `HttpOnly + SameSite=Lax` Cookie 中，前端无法读取令牌
 - 所有写操作同时校验来源和 CSRF Token
@@ -397,6 +398,7 @@ bucket 需要提前创建，且不要开放公共读权限。
 - 找回密码 / 发送验证邮件：5 次/分钟
 - 邮箱验证 / 重置密码：10 次/分钟
 - 数据导出 / 注销账号：3 次/分钟
+- GitHub OAuth 登录入口 / 回调：20 次/分钟
 - 聊天：30 次/分钟
 - 附件上传：20 次/分钟
 - 模型连接测试：10 次/分钟
@@ -451,6 +453,7 @@ CI 配置：
 
 - [文档目录](docs/README.md)
 - [生产部署](docs/deployment.md)
+- [第三方登录](docs/oauth.md)
 - [模型配置与供应商兼容](docs/model-setup.md)
 - [知识库 / RAG](docs/knowledge-base.md)
 - [联网搜索与网页读取](docs/web-search.md)

@@ -16,7 +16,11 @@ export type AuthEvent =
   | "email_verified"
   | "session_revoked"
   | "data_export"
-  | "account_deleted";
+  | "account_deleted"
+  | "oauth_login"
+  | "oauth_register"
+  | "oauth_link"
+  | "oauth_error";
 
 export async function recordAuthEvent(
   request: FastifyRequest,

@@ -243,6 +243,16 @@ async function initializeAuth() {
     currentUser.value = null;
   }
 
+  if (params.get("oauth") === "github") {
+    const status = params.get("status");
+    const message = params.get("message");
+    showAuthNotice(
+      status === "success" ? "GitHub 登录成功。" : message || "GitHub 登录失败，请重试。",
+      status !== "success"
+    );
+    removeQueryParams("oauth", "status", "message");
+  }
+
   if (verifyToken) {
     try {
       const result = await verifyEmail(verifyToken);

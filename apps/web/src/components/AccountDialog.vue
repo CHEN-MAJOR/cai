@@ -27,6 +27,7 @@ import {
   deleteAccount,
   exportAccountData,
   fetchAuthAudit,
+  fetchAuthProviders,
   fetchAuthSessions,
   login,
   logout,
@@ -36,6 +37,7 @@ import {
   requestPasswordReset,
   resetPassword,
   revokeAuthSession,
+  startGithubLogin,
   type AuthAuditEntry,
   type AuthSessionSummary,
   type AuthUser
@@ -85,6 +87,7 @@ const deletePassword = ref("");
 const deleteConfirmation = ref("");
 const deleteError = ref("");
 const showDeletePassword = ref(false);
+const providers = ref<{ github: boolean }>({ github: false });
 
 useModalFocus(toRef(props, "open"), dialog, undefined, emailInput);
 
@@ -141,6 +144,7 @@ watch(
     deleteConfirmation.value = "";
     deleteError.value = "";
     showDeletePassword.value = false;
+    void loadProviders();
     if (props.resetToken) {
       mode.value = "reset";
       activeResetToken.value = props.resetToken;
@@ -321,6 +325,14 @@ async function resendVerification() {
     error.value = reason instanceof Error ? reason.message : "发送验证邮件失败。";
   } finally {
     busy.value = false;
+  }
+}
+
+async function loadProviders() {
+  try {
+    providers.value = await fetchAuthProviders();
+  } catch {
+    providers.value = { github: false };
   }
 }
 
@@ -641,6 +653,11 @@ function auditLabel(event: string) {
           <div v-if="mode !== 'forgot' && mode !== 'reset'" class="account-tabs">
             <button type="button" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
             <button type="button" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
+          </div>
+
+          <div v-if="providers.github && (mode === 'login' || mode === 'register')" class="account-oauth">
+            <button type="button" @click="startGithubLogin"><LogIn :size="16" />使用 GitHub 登录</button>
+            <span>或使用邮箱</span>
           </div>
 
           <form v-if="mode === 'forgot' || mode === 'reset'" class="account-recovery-form" @submit.prevent="mode === 'forgot' ? submitForgot() : submitReset()">
