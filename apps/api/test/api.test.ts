@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test, { after, before } from "node:test";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
@@ -534,6 +538,96 @@ test("email verification and password reset work end to end", async () => {
   } finally {
     await prisma.authAuditLog.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("account export and deletion clean up user data", async () => {
+  const email = `cai-lifecycle-${Date.now()}@example.com`;
+  const password = "Cai-Lifecycle-Pass-2026";
+  const startedAt = new Date();
+  let userId = "";
+  let storagePath = "";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password }
+    });
+    assert.equal(registered.statusCode, 201);
+    userId = registered.json().user.id as string;
+    const session = cookieValue(registered, "cai_session");
+    const csrf = await csrfPair();
+
+    const conversation = await prisma.conversation.create({
+      data: { userId, title: "导出测试会话" }
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        role: "USER",
+        content: "需要被导出的消息"
+      }
+    });
+
+    storagePath = path.join(os.tmpdir(), `cai-delete-${Date.now()}.txt`);
+    await writeFile(storagePath, "delete me");
+    await prisma.attachment.create({
+      data: {
+        userId,
+        name: "delete-me.txt",
+        mimeType: "text/plain",
+        size: 9,
+        storagePath
+      }
+    });
+
+    const exported = await app.inject({
+      method: "GET",
+      url: "/api/auth/export",
+      headers: { cookie: `cai_session=${session}` }
+    });
+    assert.equal(exported.statusCode, 200);
+    assert.ok(String(exported.headers["content-disposition"]).includes("cai-export-"));
+    const payload = exported.json();
+    assert.equal(payload.user.email, email);
+    assert.equal(payload.conversations[0].title, "导出测试会话");
+    assert.equal(payload.conversations[0].messages[0].content, "需要被导出的消息");
+
+    const wrongPassword = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/account",
+      headers: authHeaders(session, csrf),
+      payload: { password: "Wrong-Password-2026", confirmation: "DELETE" }
+    });
+    assert.equal(wrongPassword.statusCode, 401);
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/account",
+      headers: authHeaders(session, csrf),
+      payload: { password, confirmation: "DELETE" }
+    });
+    assert.equal(deleted.statusCode, 204);
+
+    assert.equal(await prisma.user.findUnique({ where: { id: userId } }), null);
+    assert.equal(await prisma.conversation.count({ where: { userId } }), 0);
+    assert.equal(existsSync(storagePath), false);
+
+    const afterDelete = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: `cai_session=${session}` }
+    });
+    assert.equal(afterDelete.statusCode, 401);
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { email } });
+    await prisma.authAuditLog.deleteMany({
+      where: { event: "account_deleted", email: null, createdAt: { gte: startedAt } }
+    });
+    if (storagePath) await unlink(storagePath).catch(() => undefined);
   }
 });
 

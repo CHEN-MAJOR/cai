@@ -36,3 +36,46 @@ test("guest can chat and reload conversation history", async ({ page }) => {
   await expect(page.locator(".message-row.user").getByText("E2E 历史与分页测试")).toBeVisible();
   await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible();
 });
+
+test("registered user can export data and delete the account", async ({ page, request }) => {
+  const email = `e2e-account-${Date.now()}@example.com`;
+  const password = "Cai-E2e-Pass-2026";
+
+  await page.goto("/");
+  await page.locator(".profile-card").click();
+  const dialog = page.locator(".account-dialog");
+  await expect(dialog).toBeVisible();
+  const tabs = dialog.locator(".account-tabs button");
+  await expect(tabs).toHaveCount(2);
+  await tabs.nth(1).click();
+
+  await dialog.getByLabel("昵称").fill("E2E 账号");
+  await dialog.getByLabel("邮箱").fill(email);
+  const passwordInputs = dialog.locator('input[autocomplete="new-password"]');
+  await passwordInputs.nth(0).fill(password);
+  await passwordInputs.nth(1).fill(password);
+  await dialog.getByRole("button", { name: "注册并开始同步" }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".profile-card")).toContainText("E2E 账号");
+
+  await page.locator(".profile-card").click();
+  await expect(dialog).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "导出数据" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toContain("cai-export");
+
+  await dialog.getByRole("button", { name: "注销账号" }).click();
+  await dialog.locator(".account-delete-form input[autocomplete='current-password']").fill(password);
+  await dialog.locator(".account-delete-form input[autocomplete='off']").fill("DELETE");
+  await dialog.getByRole("button", { name: "永久注销" }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".profile-card")).toContainText("本地访客");
+
+  const login = await request.post("http://127.0.0.1:4000/api/auth/login", {
+    data: { email, password }
+  });
+  expect(login.status()).toBe(401);
+});

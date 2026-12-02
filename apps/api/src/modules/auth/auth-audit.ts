@@ -14,7 +14,9 @@ export type AuthEvent =
   | "password_reset"
   | "email_verify_request"
   | "email_verified"
-  | "session_revoked";
+  | "session_revoked"
+  | "data_export"
+  | "account_deleted";
 
 export async function recordAuthEvent(
   request: FastifyRequest,

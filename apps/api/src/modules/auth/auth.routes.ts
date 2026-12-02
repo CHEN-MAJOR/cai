@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { unlink } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { env } from "../../config/env.js";
@@ -48,12 +49,17 @@ const resetPasswordSchema = z.object({
   newPassword: passwordSchema
 });
 const tokenSchema = z.object({ token: z.string().trim().min(20).max(256) });
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(128),
+  confirmation: z.literal("DELETE")
+});
 
 const registerLimit = env.NODE_ENV === "test" ? 1_000 : 5;
 const loginLimit = env.NODE_ENV === "test" ? 1_000 : 10;
 const passwordLimit = env.NODE_ENV === "test" ? 1_000 : 10;
 const forgotLimit = env.NODE_ENV === "test" ? 1_000 : 5;
 const verifyLimit = env.NODE_ENV === "test" ? 1_000 : 10;
+const accountDataLimit = env.NODE_ENV === "test" ? 1_000 : 3;
 
 const weakPasswords = new Set([
   "1234567890",
@@ -497,6 +503,197 @@ export async function authRoutes(app: FastifyInstance) {
     });
     return { logs };
   });
+
+  app.get(
+    "/auth/export",
+    { config: { rateLimit: { max: accountDataLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const session = await requireSession(request, reply);
+      if (!session) return;
+
+      const [conversations, groups, prompts, knowledgeBases, auditLogs] = await Promise.all([
+        prisma.conversation.findMany({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "asc" },
+          include: {
+            messages: {
+              orderBy: { createdAt: "asc" },
+              include: { attachments: true }
+            }
+          }
+        }),
+        prisma.conversationGroup.findMany({
+          where: { userId: session.user.id },
+          orderBy: { sortOrder: "asc" }
+        }),
+        prisma.promptTemplate.findMany({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "asc" }
+        }),
+        prisma.knowledgeBase.findMany({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "asc" },
+          include: {
+            documents: {
+              orderBy: { createdAt: "asc" },
+              select: {
+                id: true,
+                name: true,
+                mimeType: true,
+                size: true,
+                status: true,
+                extractedText: true,
+                createdAt: true,
+                updatedAt: true
+              }
+            }
+          }
+        }),
+        prisma.authAuditLog.findMany({
+          where: { userId: session.user.id },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+          select: {
+            event: true,
+            success: true,
+            ipAddress: true,
+            userAgent: true,
+            createdAt: true
+          }
+        })
+      ]);
+
+      const exportedAt = new Date();
+      const filename = `cai-export-${exportedAt.toISOString().replace(/[:.]/g, "-")}.json`;
+      reply.header("content-disposition", `attachment; filename="${filename}"`);
+      reply.type("application/json; charset=utf-8");
+
+      await recordAuthEvent(request, {
+        event: "data_export",
+        success: true,
+        userId: session.user.id,
+        email: session.user.email
+      });
+
+      return {
+        format: "cai-export",
+        version: 1,
+        exportedAt: exportedAt.toISOString(),
+        user: {
+          id: session.user.id,
+          name: session.user.name,
+          email: session.user.email,
+          emailVerified: session.user.emailVerified,
+          createdAt: session.user.createdAt
+        },
+        groups,
+        prompts,
+        conversations: conversations.map((conversation) => ({
+          id: conversation.id,
+          title: conversation.title,
+          isFavorite: conversation.isFavorite,
+          isArchived: conversation.isArchived,
+          groupId: conversation.groupId,
+          aiProvider: conversation.aiProvider,
+          aiModel: conversation.aiModel,
+          knowledgeBaseId: conversation.knowledgeBaseId,
+          createdAt: conversation.createdAt,
+          updatedAt: conversation.updatedAt,
+          messages: conversation.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            reasoningContent: message.reasoningContent,
+            aiProvider: message.aiProvider,
+            aiModel: message.aiModel,
+            promptTokens: message.promptTokens,
+            completionTokens: message.completionTokens,
+            totalTokens: message.totalTokens,
+            citations: message.citations,
+            webCitations: message.webCitations,
+            toolCalls: message.toolCalls,
+            parentMessageId: message.parentMessageId,
+            variantIndex: message.variantIndex,
+            createdAt: message.createdAt,
+            attachments: message.attachments.map((file) => ({
+              name: file.name,
+              mimeType: file.mimeType,
+              size: file.size,
+              createdAt: file.createdAt
+            }))
+          }))
+        })),
+        knowledgeBases: knowledgeBases.map((base) => ({
+          id: base.id,
+          name: base.name,
+          description: base.description,
+          createdAt: base.createdAt,
+          updatedAt: base.updatedAt,
+          documents: base.documents
+        })),
+        auditLogs
+      };
+    }
+  );
+
+  app.delete(
+    "/auth/account",
+    { config: { rateLimit: { max: accountDataLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const session = await requireSession(request, reply);
+      if (!session) return;
+
+      const body = deleteAccountSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: "请输入当前密码并输入 DELETE 确认。" });
+      }
+      if (
+        !session.user.passwordHash ||
+        !(await verifyPassword(body.data.password, session.user.passwordHash))
+      ) {
+        await recordAuthEvent(request, {
+          event: "account_deleted",
+          success: false,
+          userId: session.user.id,
+          email: session.user.email,
+          metadata: { reason: "wrong_password" }
+        });
+        return reply.code(401).send({ error: "当前密码不正确。" });
+      }
+
+      const files = await prisma.$transaction(async (tx) => {
+        const [attachments, documents] = await Promise.all([
+          tx.attachment.findMany({
+            where: { userId: session.user.id },
+            select: { storagePath: true }
+          }),
+          tx.knowledgeDocument.findMany({
+            where: { userId: session.user.id },
+            select: { storagePath: true }
+          })
+        ]);
+
+        await tx.conversation.deleteMany({ where: { userId: session.user.id } });
+        await tx.conversationGroup.deleteMany({ where: { userId: session.user.id } });
+        await tx.promptTemplate.deleteMany({ where: { userId: session.user.id } });
+        await tx.knowledgeBase.deleteMany({ where: { userId: session.user.id } });
+        await tx.authAuditLog.deleteMany({ where: { userId: session.user.id } });
+        await tx.user.delete({ where: { id: session.user.id } });
+
+        return [...attachments, ...documents]
+          .map((item) => item.storagePath)
+          .filter((path): path is string => Boolean(path));
+      });
+
+      clearSessionCookie(reply);
+      await Promise.allSettled(files.map((file) => unlink(file)));
+      await recordAuthEvent(request, {
+        event: "account_deleted",
+        success: true
+      });
+      return reply.code(204).send();
+    }
+  );
 }
 
 async function issueVerificationEmail(

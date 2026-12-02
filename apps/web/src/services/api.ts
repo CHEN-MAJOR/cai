@@ -331,6 +331,19 @@ export async function fetchAuthAudit() {
   const response = await apiFetch("/api/auth/audit");
   return ((await response.json()) as { logs: AuthAuditEntry[] }).logs;
 }
+export async function exportAccountData() {
+  const response = await apiFetch("/api/auth/export");
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `cai-export-${Date.now()}.json`;
+  return { blob, filename };
+}
+export async function deleteAccount(input: { password: string; confirmation: string }) {
+  await apiFetch("/api/auth/account", {
+    method: "DELETE",
+    body: JSON.stringify(input)
+  });
+}
 export async function logout() {
   try {
     await apiFetch("/api/auth/session", { method: "DELETE" });

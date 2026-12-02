@@ -2,6 +2,7 @@
 import {
   Check,
   Clock3,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -13,13 +14,18 @@ import {
   Monitor,
   MonitorSmartphone,
   ShieldCheck,
+  Trash2,
+  TriangleAlert,
   UserPlus,
+  UserX,
   X
 } from "@lucide/vue";
 import { computed, ref, toRef, watch } from "vue";
 import { useModalFocus } from "../composables/useModalFocus";
 import {
   changePassword,
+  deleteAccount,
+  exportAccountData,
   fetchAuthAudit,
   fetchAuthSessions,
   login,
@@ -73,6 +79,12 @@ const auditLogs = ref<AuthAuditEntry[]>([]);
 const showSessions = ref(false);
 const showAudit = ref(false);
 const securityLoading = ref(false);
+const isExporting = ref(false);
+const isDeletingAccount = ref(false);
+const deletePassword = ref("");
+const deleteConfirmation = ref("");
+const deleteError = ref("");
+const showDeletePassword = ref(false);
 
 useModalFocus(toRef(props, "open"), dialog, undefined, emailInput);
 
@@ -123,6 +135,12 @@ watch(
     showConfirmNewPassword.value = false;
     showSessions.value = false;
     showAudit.value = false;
+    isExporting.value = false;
+    isDeletingAccount.value = false;
+    deletePassword.value = "";
+    deleteConfirmation.value = "";
+    deleteError.value = "";
+    showDeletePassword.value = false;
     if (props.resetToken) {
       mode.value = "reset";
       activeResetToken.value = props.resetToken;
@@ -349,6 +367,56 @@ async function revokeSession(session: AuthSessionSummary) {
   }
 }
 
+async function downloadExport() {
+  if (isExporting.value) return;
+  isExporting.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const { blob, filename } = await exportAccountData();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+    notice.value = "数据导出已开始下载。";
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : "导出失败，请稍后重试。";
+  } finally {
+    isExporting.value = false;
+  }
+}
+
+function toggleDeleteAccount() {
+  isDeletingAccount.value = !isDeletingAccount.value;
+  deletePassword.value = "";
+  deleteConfirmation.value = "";
+  deleteError.value = "";
+  showDeletePassword.value = false;
+  error.value = "";
+  notice.value = "";
+}
+
+async function confirmDeleteAccount() {
+  if (!deletePassword.value || deleteConfirmation.value !== "DELETE" || busy.value) return;
+  busy.value = true;
+  deleteError.value = "";
+  error.value = "";
+  try {
+    await deleteAccount({
+      password: deletePassword.value,
+      confirmation: deleteConfirmation.value
+    });
+    emit("changed", null);
+    emit("close");
+  } catch (reason) {
+    deleteError.value = reason instanceof Error ? reason.message : "注销失败，请稍后重试。";
+  } finally {
+    busy.value = false;
+  }
+}
+
 function scorePassword(value: string) {
   if (!value) return 0;
   if (value.length < 10) return 1;
@@ -388,7 +456,9 @@ const auditLabels: Record<string, string> = {
   password_reset: "重置密码",
   email_verify_request: "发送验证邮件",
   email_verified: "完成邮箱验证",
-  session_revoked: "撤销登录设备"
+  session_revoked: "撤销登录设备",
+  data_export: "导出账号数据",
+  account_deleted: "注销账号"
 };
 
 function auditLabel(event: string) {
@@ -521,6 +591,45 @@ function auditLabel(event: string) {
               </div>
               <p v-if="!auditLogs.length" class="account-empty">暂无安全活动记录。</p>
             </template>
+          </div>
+
+          <div class="account-data-actions">
+            <button type="button" class="account-action" :disabled="isExporting || busy" @click="downloadExport">
+              <LoaderCircle v-if="isExporting" class="spin" :size="15" /><Download v-else :size="15" />{{ isExporting ? "正在导出" : "导出数据" }}
+            </button>
+            <button type="button" class="account-action danger" :disabled="busy" @click="toggleDeleteAccount">
+              <UserX :size="15" />{{ isDeletingAccount ? "取消注销" : "注销账号" }}
+            </button>
+          </div>
+
+          <div v-if="isDeletingAccount" class="account-delete-form">
+            <div class="account-delete-warning">
+              <TriangleAlert :size="17" />
+              <div>
+                <strong>注销后无法恢复</strong>
+                <small>会话、消息、附件、知识库、提示词和登录会话都会被永久删除。</small>
+              </div>
+            </div>
+            <label>
+              当前密码
+              <span class="account-password-field">
+                <input v-model="deletePassword" :type="showDeletePassword ? 'text' : 'password'" autocomplete="current-password" maxlength="128" required />
+                <button type="button" aria-label="显示当前密码" @click="showDeletePassword = !showDeletePassword">
+                  <EyeOff v-if="showDeletePassword" :size="16" /><Eye v-else :size="16" />
+                </button>
+              </span>
+            </label>
+            <label>
+              输入 DELETE 确认
+              <input v-model="deleteConfirmation" autocomplete="off" maxlength="6" placeholder="DELETE" />
+            </label>
+            <p v-if="deleteError" class="account-error">{{ deleteError }}</p>
+            <div class="account-delete-actions">
+              <button type="button" @click="toggleDeleteAccount">取消</button>
+              <button type="button" class="danger" :disabled="busy || !deletePassword || deleteConfirmation !== 'DELETE'" @click="confirmDeleteAccount">
+                <LoaderCircle v-if="busy" class="spin" :size="15" /><Trash2 v-else :size="15" />永久注销
+              </button>
+            </div>
           </div>
 
           <button class="account-logout" type="button" :disabled="busy" @click="signOut">
