@@ -1,5 +1,5 @@
 import type {
-  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatStreamEvent, ChatStreamRequest,
+  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatMessagePage, ChatStreamEvent, ChatStreamRequest,
   ConversationGroup, ConversationSummary, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeCitation,
   KnowledgeDocumentSummary, PromptTemplate, UsageSummary, WebSearchStatus
 } from "@cai/shared";
@@ -199,9 +199,16 @@ export async function reindexKnowledgeBase(id: string, force = false) {
     embeddedChunkCount: number;
   };
 }
-export async function fetchMessages(conversationId: string) {
-  const response = await apiFetch(`/api/conversations/${conversationId}/messages`);
-  return ((await response.json()) as { messages: ChatMessage[] }).messages;
+export async function fetchMessagePage(
+  conversationId: string,
+  options: { limit?: number; before?: string | null } = {}
+) {
+  const params = new URLSearchParams();
+  if (options.limit) params.set("limit", String(options.limit));
+  if (options.before) params.set("before", options.before);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const response = await apiFetch(`/api/conversations/${conversationId}/messages${suffix}`);
+  return (await response.json()) as ChatMessagePage;
 }
 export async function createConversation(title?: string, groupId?: string | null) {
   const response = await apiFetch("/api/conversations", { method: "POST", body: JSON.stringify({ title, groupId }) });

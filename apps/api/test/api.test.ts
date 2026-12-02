@@ -165,6 +165,71 @@ test("conversation CRUD and invalid model validation", async () => {
   }
 });
 
+test("message pagination returns the latest page and older cursors", async () => {
+  const userId = `test-messages-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+  const base = Date.now();
+
+  try {
+    await prisma.user.create({ data: { id: userId, name: "分页测试" } });
+    const conversation = await prisma.conversation.create({
+      data: { userId, title: "分页测试" }
+    });
+    const messages: Array<{ id: string }> = [];
+    for (let index = 0; index < 5; index += 1) {
+      messages.push(await prisma.message.create({
+        data: {
+          conversationId: conversation.id,
+          role: index % 2 === 0 ? "USER" : "ASSISTANT",
+          content: `分页消息 ${index}`,
+          parentMessageId: index === 0 ? null : messages[index - 1]!.id,
+          createdAt: new Date(base + index * 1_000)
+        }
+      }));
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${conversation.id}/messages?limit=2`,
+      headers
+    });
+    assert.equal(first.statusCode, 200);
+    assert.deepEqual(first.json().messages.map((message: { content: string }) => message.content), [
+      "分页消息 3",
+      "分页消息 4"
+    ]);
+    assert.equal(first.json().hasMore, true);
+    const cursor = first.json().nextCursor as string;
+    assert.equal(cursor, messages[3]!.id);
+
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${conversation.id}/messages?limit=2&before=${cursor}`,
+      headers
+    });
+    assert.equal(second.statusCode, 200);
+    assert.deepEqual(second.json().messages.map((message: { content: string }) => message.content), [
+      "分页消息 1",
+      "分页消息 2"
+    ]);
+    assert.equal(second.json().hasMore, true);
+
+    const third = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${conversation.id}/messages?limit=2&before=${second.json().nextCursor}`,
+      headers
+    });
+    assert.equal(third.statusCode, 200);
+    assert.deepEqual(third.json().messages.map((message: { content: string }) => message.content), [
+      "分页消息 0"
+    ]);
+    assert.equal(third.json().hasMore, false);
+  } finally {
+    await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
+});
+
 test("register uses an HttpOnly session cookie and enforces CSRF", async () => {
   const email = `cai-test-${Date.now()}@example.com`;
   const password = "Cai-Test-Pass-2026";

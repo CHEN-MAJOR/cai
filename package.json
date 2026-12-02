@@ -13,6 +13,8 @@
     "dev:worker": "npm run dev:worker -w @cai/api",
     "build": "npm run build -w @cai/shared && npm run build -w @cai/api && npm run build -w @cai/web",
     "test": "npm run test -w @cai/api && npm run test -w @cai/web",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install chromium",
     "prisma:generate": "npm run prisma:generate -w @cai/api",
     "prisma:migrate": "npm run prisma:migrate -w @cai/api",
     "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/backup-db.ps1",
@@ -28,6 +30,7 @@
     "npm": ">=10"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "concurrently": "^9.2.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"

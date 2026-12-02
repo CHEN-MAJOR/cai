@@ -16,6 +16,10 @@ import { streamChatWithTools } from "../tools/tool-loop.js";
 import { buildToolDefinitions, executeTool, type ToolContext } from "../tools/tools.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
+const messagePageQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  before: z.string().min(1).max(191).optional()
+});
 const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   groupId: z.string().min(1).max(191).nullable().optional()
@@ -73,15 +77,44 @@ export async function chatRoutes(app: FastifyInstance) {
     const user = await resolveUser(request);
     const parsed = idParams.safeParse(request.params);
     if (!parsed.success) return reply.code(400).send({ error: "会话参数无效。" });
+    const query = messagePageQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: "消息分页参数无效。" });
     const conversation = await prisma.conversation.findFirst({ where: { id: parsed.data.id, userId: user.id } });
     if (!conversation) return reply.code(404).send({ error: "会话不存在。" });
     await ensureLegacyMessageChain(conversation.id);
-    const messages = await prisma.message.findMany({
-      where: { conversationId: conversation.id },
+
+    let cursor: { id: string; createdAt: Date } | null = null;
+    if (query.data.before) {
+      cursor = await prisma.message.findFirst({
+        where: { id: query.data.before, conversationId: conversation.id },
+        select: { id: true, createdAt: true }
+      });
+      if (!cursor) return reply.code(400).send({ error: "消息游标无效。" });
+    }
+
+    const rows = await prisma.message.findMany({
+      where: {
+        conversationId: conversation.id,
+        ...(cursor
+          ? {
+              OR: [
+                { createdAt: { lt: cursor.createdAt } },
+                { createdAt: cursor.createdAt, id: { lt: cursor.id } }
+              ]
+            }
+          : {})
+      },
       include: { attachments: true },
-      orderBy: { createdAt: "asc" }
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: query.data.limit + 1
     });
-    return { messages: messages.map(mapMessage) };
+    const hasMore = rows.length > query.data.limit;
+    const messages = rows.slice(0, query.data.limit).reverse();
+    return {
+      messages: messages.map(mapMessage),
+      hasMore,
+      nextCursor: hasMore ? messages[0]?.id ?? null : null
+    };
   });
 
   app.patch("/conversations/:id", async (request, reply) => {
@@ -429,21 +462,63 @@ async function buildContext(
   citations: KnowledgeCitation[] = [],
   webSources: WebSource[] = []
 ): Promise<AiChatMessage[]> {
-  const all = await prisma.message.findMany({ where: { conversationId }, include: { attachments: true }, orderBy: { createdAt: "asc" } });
-  const byId = new Map(all.map((message) => [message.id, message]));
-  const path: typeof all = [];
-  let current = byId.get(leafId);
-  while (current) {
-    path.unshift(current);
-    current = current.parentMessageId ? byId.get(current.parentMessageId) : undefined;
+  const contextLimit = 24;
+  const leaf = await prisma.message.findFirst({
+    where: { id: leafId, conversationId },
+    select: { id: true, parentMessageId: true, createdAt: true }
+  });
+  if (!leaf) return [];
+
+  let selected: Array<Message & { attachments: Attachment[] }> = [];
+
+  if (leaf.parentMessageId) {
+    const chain = await prisma.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE message_chain AS (
+        SELECT id, parentMessageId, 0 AS depth
+        FROM \`Message\`
+        WHERE id = ${leafId} AND conversationId = ${conversationId}
+        UNION ALL
+        SELECT m.id, m.parentMessageId, message_chain.depth + 1
+        FROM \`Message\` m
+        JOIN message_chain ON m.id = message_chain.parentMessageId
+        WHERE message_chain.depth < ${contextLimit - 1}
+      )
+      SELECT id FROM message_chain ORDER BY depth ASC
+    `;
+    const ids = chain.map((item) => item.id);
+    const rows = await prisma.message.findMany({
+      where: { id: { in: ids }, conversationId },
+      include: { attachments: true }
+    });
+    const byId = new Map(rows.map((message) => [message.id, message]));
+    selected = ids.flatMap((id) => {
+      const message = byId.get(id);
+      return message ? [message] : [];
+    });
   }
-  const hasLinkedMessages = all.some((message) => message.parentMessageId);
-  let selected: typeof all;
-  if (hasLinkedMessages) {
-    selected = path;
-  } else {
-    const leafIndex = all.findIndex((message) => message.id === leafId);
-    selected = leafIndex === -1 ? all : all.slice(0, leafIndex + 1);
+
+  if (selected.length <= 1) {
+    const older = await prisma.message.findMany({
+      where: {
+        conversationId,
+        OR: [
+          { createdAt: { lt: leaf.createdAt } },
+          { createdAt: leaf.createdAt, id: { lt: leaf.id } }
+        ]
+      },
+      include: { attachments: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: contextLimit - 1
+    });
+    const latest = await prisma.message.findUnique({
+      where: { id: leaf.id },
+      include: { attachments: true }
+    });
+    const hasLeaf = selected.some((message) => message.id === leaf.id);
+    selected = [
+      ...older.reverse(),
+      ...(hasLeaf ? selected : latest ? [latest] : [])
+    ];
   }
   const knowledgeBlock = citations.length
     ? [
@@ -488,12 +563,21 @@ async function buildContext(
 }
 
 async function ensureLegacyMessageChain(conversationId: string) {
-  const messages = await prisma.message.findMany({
-    where: { conversationId }, select: { id: true, parentMessageId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+  const linked = await prisma.message.findFirst({
+    where: { conversationId, parentMessageId: { not: null } },
+    select: { id: true }
   });
-  if (messages.length < 2 || messages.some((message) => message.parentMessageId)) return;
+  if (linked) return;
+
+  const messages = await prisma.message.findMany({
+    where: { conversationId },
+    select: { id: true, parentMessageId: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+  });
+  if (messages.length < 2) return;
   await prisma.$transaction(messages.slice(1).map((message, index) => prisma.message.update({
-    where: { id: message.id }, data: { parentMessageId: messages[index].id }
+    where: { id: message.id },
+    data: { parentMessageId: messages[index].id }
   })));
 }
 

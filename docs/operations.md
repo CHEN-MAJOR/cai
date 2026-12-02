@@ -234,18 +234,27 @@ npm run db:restore:prod -- -BackupDir backups/prod-20261201-120000
 npm test
 ```
 
+端到端测试：
+
+```powershell
+npx playwright install chromium
+npm run test:e2e
+```
+
 分别运行：
 
 ```powershell
 npm run test -w @cai/api
 npm run test -w @cai/web
+npm run test:e2e
 ```
 
 说明：
 
 - API 测试需要 MySQL 可用
+- E2E 会启动真实前后端，使用 Mock 模型
 - API 测试使用独立测试用户，并在结束后清理
-- Web 测试不依赖浏览器
+- Web 单元测试不依赖浏览器
 - 测试不会调用真实模型；Mock 模型覆盖推理、内容和 Token 统计
 
 ## CI
@@ -263,7 +272,9 @@ npm run test -w @cai/web
 3. 生成 Prisma Client
 4. 应用数据库迁移
 5. 构建前后端
-6. 运行测试
+6. 运行 API 和前端测试
+7. 构建 API / Web Docker 镜像
+8. 安装 Chromium 并运行 Playwright E2E
 
 CI 使用 `AI_PROVIDER=mock`，不会消耗真实模型额度。
 

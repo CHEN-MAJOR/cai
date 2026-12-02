@@ -15,3 +15,6 @@ backups/
 .deploy/
 deploy/certs/*.pem
 deploy/certs/*.key
+test-results/
+playwright-report/
+blob-report/

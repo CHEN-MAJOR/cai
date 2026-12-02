@@ -1,8 +1,9 @@
 import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessages, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
+import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
+import { buildActivePath, parentKey } from "../utils/messagePath";
 
 const pendingConversationId = "pending";
 const modelSelectionStorageKey = "cai-model-selection";
@@ -10,6 +11,7 @@ const temperatureStorageKey = "cai-temperature";
 const maxTokensStorageKey = "cai-max-tokens";
 const webSearchStorageKey = "cai-web-search";
 const agentStorageKey = "cai-agent";
+const MESSAGE_PAGE_SIZE = 50;
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
@@ -19,6 +21,9 @@ export const useChatStore = defineStore("chat", () => {
   const branchSelections = ref<Record<string, string>>({});
   const isLoadingConversations = ref(false);
   const isLoadingMessages = ref(false);
+  const isLoadingOlderMessages = ref(false);
+  const hasMoreMessages = ref(false);
+  const olderMessagesCursor = ref<string | null>(null);
   const isStreaming = ref(false);
   const isReceiving = ref(false);
   const errorMessage = ref("");
@@ -181,12 +186,37 @@ export const useChatStore = defineStore("chat", () => {
     clearError();
     try {
       messageRenderKeys.clear();
-      allMessages.value = (await fetchMessages(conversationId)).filter((message) => message.role !== "assistant" || message.content.trim());
+      const page = await fetchMessagePage(conversationId, { limit: MESSAGE_PAGE_SIZE });
+      allMessages.value = page.messages.filter((message) => message.role !== "assistant" || message.content.trim());
+      hasMoreMessages.value = page.hasMore;
+      olderMessagesCursor.value = page.nextCursor;
       isServiceAvailable.value = true;
       applyConversationSelection(conversations.value.find((item) => item.id === conversationId));
       applyConversationKnowledgeBase(conversations.value.find((item) => item.id === conversationId));
     } catch (error) { isServiceAvailable.value = false; showError(error); }
     finally { isLoadingMessages.value = false; }
+  }
+
+  async function loadOlderMessages() {
+    const conversationId = activeConversationId.value;
+    const before = olderMessagesCursor.value;
+    if (!conversationId || !before || !hasMoreMessages.value || isLoadingOlderMessages.value || isLoadingMessages.value) return;
+    isLoadingOlderMessages.value = true;
+    try {
+      const page = await fetchMessagePage(conversationId, { limit: MESSAGE_PAGE_SIZE, before });
+      const existing = new Set(allMessages.value.map((message) => message.id));
+      allMessages.value = [
+        ...page.messages.filter((message) => !existing.has(message.id) && (message.role !== "assistant" || message.content.trim())),
+        ...allMessages.value
+      ];
+      hasMoreMessages.value = page.hasMore;
+      olderMessagesCursor.value = page.nextCursor;
+      isServiceAvailable.value = true;
+    } catch (error) {
+      showError(error);
+    } finally {
+      isLoadingOlderMessages.value = false;
+    }
   }
 
   function startNewConversation() {
@@ -195,6 +225,9 @@ export const useChatStore = defineStore("chat", () => {
     allMessages.value = [];
     messageRenderKeys.clear();
     branchSelections.value = {};
+    hasMoreMessages.value = false;
+    olderMessagesCursor.value = null;
+    isLoadingOlderMessages.value = false;
     applyConversationSelection(null);
     clearError();
   }
@@ -290,7 +323,7 @@ export const useChatStore = defineStore("chat", () => {
           isReceiving.value = false;
         } else if (event.type === "error") showError(event.message);
       }, controller.signal);
-      if (activeConversationId.value) syncServerMessages(await fetchMessages(activeConversationId.value));
+      if (activeConversationId.value) syncServerMessages((await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages);
       await loadConversations();
     } catch (error) {
       if (controller.signal.aborted) {
@@ -301,7 +334,10 @@ export const useChatStore = defineStore("chat", () => {
         if (!streamCompleted) patchMessage(localAssistantId, { content: "发送失败，请稍后再试。" });
         // 同步服务端消息，移除只在本地存在的失败占位，避免下一次发送引用失效的父消息。
         if (activeConversationId.value) {
-          try { syncServerMessages(await fetchMessages(activeConversationId.value)); } catch { /* 保留当前失败提示 */ }
+          allMessages.value = allMessages.value.filter(
+            (item) => item.id !== localUser?.id && item.id !== localAssistantId
+          );
+          try { syncServerMessages((await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages); } catch { /* 保留当前失败提示 */ }
         } else {
           await loadConversations();
         }
@@ -352,7 +388,11 @@ export const useChatStore = defineStore("chat", () => {
     for (const id of messageRenderKeys.keys()) {
       if (!serverIds.has(id)) messageRenderKeys.delete(id);
     }
-    allMessages.value = messages;
+    const byId = new Map(allMessages.value.map((message) => [message.id, message]));
+    for (const message of messages) byId.set(message.id, message);
+    allMessages.value = [...byId.values()].sort(
+      (left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
+    );
   }
   function movePendingMessages(conversationId: string) {
     allMessages.value = allMessages.value.map((message) => message.conversationId === pendingConversationId ? { ...message, conversationId } : message);
@@ -386,37 +426,13 @@ export const useChatStore = defineStore("chat", () => {
 
   return {
     activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
-    errorMessage, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isReceiving, isStreaming, isServiceAvailable,
+    errorMessage, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, loadWebSearchStatus, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    loadAiModels, loadConversations, loadKnowledgeBases, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
     startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };
 });
 
-function parentKey(parentId: string | null) { return parentId ?? "__root__"; }
-function buildActivePath(all: ChatMessage[], selections: Record<string, string>) {
-  if (!all.length || !all.some((item) => item.parentMessageId)) return all;
-  const children = new Map<string, ChatMessage[]>();
-  for (const message of all) {
-    const key = parentKey(message.parentMessageId);
-    const group = children.get(key) ?? [];
-    group.push(message);
-    children.set(key, group);
-  }
-  for (const group of children.values()) group.sort((a, b) => a.variantIndex - b.variantIndex || a.createdAt.localeCompare(b.createdAt));
-  const path: ChatMessage[] = [];
-  let key = "__root__";
-  const seen = new Set<string>();
-  while (children.get(key)?.length) {
-    const options = children.get(key)!;
-    const chosen = options.find((item) => item.id === selections[key]) ?? options.at(-1)!;
-    if (seen.has(chosen.id)) break;
-    seen.add(chosen.id);
-    path.push(chosen);
-    key = chosen.id;
-  }
-  return path;
-}
 function makeLocalMessage(role: "user" | "assistant", content: string, parentMessageId: string | null, attachments: AttachmentSummary[] = []): ChatMessage {
   return {
     id: createBrowserId(),

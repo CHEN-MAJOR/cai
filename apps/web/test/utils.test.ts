@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ChatMessage } from "@cai/shared";
+import { buildActivePath } from "../src/utils/messagePath.js";
 import { migrateLegacyStorage } from "../src/utils/storageMigration.js";
 import {
   BUILT_IN_VISUAL_PRESETS,
@@ -95,4 +97,63 @@ test("legacy browser keys migrate to the new prefix without overwriting", () => 
       (globalThis as { window?: unknown }).window = previousWindow;
     }
   }
+});
+
+function chatMessage(id: string, parentMessageId: string | null, createdAt: string, variantIndex = 0): ChatMessage {
+  return {
+    id,
+    conversationId: "conversation",
+    role: "USER",
+    content: id,
+    reasoningContent: "",
+    aiProvider: null,
+    aiModel: null,
+    promptTokens: null,
+    completionTokens: null,
+    totalTokens: null,
+    citations: [],
+    webCitations: [],
+    toolCalls: [],
+    parentMessageId,
+    variantIndex,
+    attachments: [],
+    createdAt
+  };
+}
+
+test("message path keeps legacy unlinked messages in order", () => {
+  const messages = [
+    chatMessage("a", null, "2026-01-01T00:00:00.000Z"),
+    chatMessage("b", null, "2026-01-01T00:00:01.000Z")
+  ];
+  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["a", "b"]);
+});
+
+test("message path follows the latest branch and respects selections", () => {
+  const messages = [
+    chatMessage("a", null, "2026-01-01T00:00:00.000Z"),
+    chatMessage("b", "a", "2026-01-01T00:00:01.000Z", 0),
+    chatMessage("c", "a", "2026-01-01T00:00:02.000Z", 1),
+    chatMessage("d", "b", "2026-01-01T00:00:03.000Z")
+  ];
+  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["a", "c"]);
+  assert.deepEqual(buildActivePath(messages, { a: "b" }).map((message) => message.id), ["a", "b", "d"]);
+});
+
+test("message path starts from the earliest loaded message on a paginated tail", () => {
+  const messages = [
+    chatMessage("b", "a", "2026-01-01T00:00:01.000Z"),
+    chatMessage("d", "b", "2026-01-01T00:00:03.000Z")
+  ];
+  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["b", "d"]);
+});
+
+test("message path picks the branch with the latest visible message", () => {
+  const messages = [
+    chatMessage("a", null, "2026-01-01T00:00:00.000Z"),
+    chatMessage("b", "a", "2026-01-01T00:00:01.000Z"),
+    chatMessage("x", null, "2026-01-01T00:00:05.000Z"),
+    chatMessage("y", "x", "2026-01-01T00:00:06.000Z")
+  ];
+  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["x", "y"]);
 });

@@ -7,6 +7,7 @@ CAI 是一个可以自行部署的网页版 AI 对话工作台，使用方式类
 ## 主要功能
 
 - 流式 AI 聊天，支持停止、重新生成、编辑问题和新分支
+- 消息分页，长会话可按需加载更早历史
 - 会话历史、搜索、重命名、收藏、归档、分组和删除
 - 上传 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 并让 AI 阅读
 - 提示词库，保存常用指令并一键使用
@@ -65,7 +66,7 @@ copy apps\api\.env.example apps\api\.env
 copy apps\web\.env.example apps\web\.env
 ```
 
-`apps/api/.env` 优先于仓库根目录 `.env`。修改 `.env` 后需要重启 API，`tsx watch` 不会监听 `.env` 变化。
+`apps/api/.env` 优先于仓库根目录 `.env`。修改 `.env` 后需要重启 API，`tsx watch` 不会监听 `.env` 变化。系统环境变量（例如 CI、Docker Compose、测试命令）优先于 `.env` 文件。
 
 启动 MySQL：
 
@@ -393,9 +394,11 @@ npm run db:restore -- -BackupDir backups/cai-YYYYMMDD-HHMMSS
 
 ```bash
 npm test
+npm run test:e2e
 ```
 
 - API 测试需要 MySQL
+- E2E 使用 Playwright 和真实前后端
 - 测试使用独立用户并自动清理
 - 测试不会调用真实模型或真实 Embedding
 - Mock 模型覆盖推理、内容、Token 和工具相关纯逻辑
@@ -406,7 +409,14 @@ CI 配置：
 .github/workflows/ci.yml
 ```
 
-每次推送 `main` 或创建 Pull Request 时自动启动 MySQL、应用迁移、构建并运行测试。
+每次推送 `main` 或创建 Pull Request 时自动：
+
+- 启动 MySQL
+- 应用迁移
+- 构建前后端
+- 运行 API 和前端测试
+- 构建 Docker 镜像
+- 运行 Playwright E2E 冒烟测试
 
 ## 文档索引
 
@@ -436,7 +446,7 @@ CI 配置：
 ## 后续方向
 
 1. 运维：日志收集、Alertmanager 投递、自动备份和恢复演练
-2. 性能：消息分页、向量数据库、对象存储和任务队列扩展
+2. 性能：向量数据库、对象存储和文件解析队列
 3. 团队：成员、权限、管理员后台和用量配额
 4. 前端：进一步拆分 `ChatView.vue`，优化移动端体验
-5. 工程：OpenAPI、幂等键、E2E 和压测
+5. 工程：OpenAPI、幂等键和压测

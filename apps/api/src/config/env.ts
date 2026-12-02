@@ -7,24 +7,28 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// 先加载仓库根 .env 作为默认值，再用 apps/api/.env 覆盖，最后回退到默认 dotenv 行为。
-// 不能依赖 process.cwd()：通过 npm workspace 启动时 cwd 是 apps/api，会与 localEnv 重合。
+// Configuration precedence: real process environment > apps/api/.env > root .env.
+// This keeps CI/container/test overrides authoritative over checked-in example values.
 const localEnv = path.resolve(__dirname, "../../.env");
 const rootEnv = path.resolve(__dirname, "../../../../.env");
-let dotenvLoaded = false;
+const processEnvKeys = new Set(Object.keys(process.env));
+const fileValues: Record<string, string> = {};
 
-if (fs.existsSync(rootEnv)) {
-  dotenv.config({ path: rootEnv, override: false });
-  dotenvLoaded = true;
+for (const file of [rootEnv, localEnv]) {
+  if (fs.existsSync(file)) {
+    Object.assign(fileValues, dotenv.parse(fs.readFileSync(file)));
+  }
 }
 
-if (fs.existsSync(localEnv)) {
-  dotenv.config({ path: localEnv, override: true });
-  dotenvLoaded = true;
+if (!Object.keys(fileValues).length) {
+  const defaultEnv = path.resolve(process.cwd(), ".env");
+  if (fs.existsSync(defaultEnv)) {
+    Object.assign(fileValues, dotenv.parse(fs.readFileSync(defaultEnv)));
+  }
 }
 
-if (!dotenvLoaded) {
-  dotenv.config({ override: true });
+for (const [key, value] of Object.entries(fileValues)) {
+  if (!processEnvKeys.has(key)) process.env[key] = value;
 }
 import { z } from "zod";
 

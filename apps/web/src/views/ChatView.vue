@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
 import {
-  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, Library, LoaderCircle, Menu,
+  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, History, Library, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
   Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
@@ -792,6 +792,14 @@ function scrollToBottom(smooth = true) {
   shouldAutoScroll.value = true;
   showScrollButton.value = false;
 }
+async function loadOlderMessages() {
+  const el = messageList.value;
+  const previousHeight = el?.scrollHeight ?? 0;
+  const previousTop = el?.scrollTop ?? 0;
+  await chatStore.loadOlderMessages();
+  await nextTick();
+  if (el) el.scrollTop = el.scrollHeight - previousHeight + previousTop;
+}
 async function copyMessage(id: string, content: string) {
   if (!content) return;
   try {
@@ -993,6 +1001,7 @@ async function confirmDelete() {
           <p>从一个想法开始。帮你分析问题、创作内容、梳理方案，让复杂的事情变得简单。</p>
           <div class="suggestion-list"><button v-for="item in suggestions" :key="item.title" type="button" @click="chooseSuggestion(item.prompt)"><span>{{ item.icon }}</span><strong>{{ item.title }}</strong><small>{{ item.prompt }}</small></button></div>
         </div>
+        <button v-if="chatStore.hasMoreMessages" type="button" class="load-older-messages" :disabled="chatStore.isLoadingOlderMessages" @click="loadOlderMessages"><LoaderCircle v-if="chatStore.isLoadingOlderMessages" class="spin" :size="14" /><History v-else :size="14" />{{ chatStore.isLoadingOlderMessages ? "正在加载" : "加载更早的消息" }}</button>
         <TransitionGroup name="message-list">
         <article v-for="message in visibleMessages" :key="chatStore.messageRenderKey(message)" class="message-row" :class="message.role">
           <div v-if="message.role !== 'user'" class="message-avatar"><Bot :size="17" /></div>

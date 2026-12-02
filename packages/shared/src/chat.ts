@@ -60,6 +60,12 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export interface ChatMessagePage {
+  messages: ChatMessage[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
 export interface AiConnectionTestResult {
   ok: boolean;
   latencyMs: number;
