@@ -65,3 +65,5 @@
 .knowledge-fade-enter-from,.knowledge-fade-leave-to{opacity:0}
 .knowledge-fade-enter-from .knowledge-library,.knowledge-fade-leave-to .knowledge-library{transform:translateX(18px)}
 @media(max-width:720px){.knowledge-library{width:100vw;border-left:0}.knowledge-layout{grid-template-columns:1fr}.knowledge-detail{min-height:260px}.knowledge-list{max-height:220px;overflow-y:auto}.knowledge-body{padding:13px 14px 18px}.knowledge-header{padding:14px 15px}}
+
+.knowledge-doc-status{margin-left:5px;padding:1px 5px;border-radius:99px;font-style:normal;font-size:8px;font-weight:700;color:var(--muted);background:color-mix(in srgb,var(--muted) 12%,transparent)}.knowledge-doc-status.processing{color:#94671e;background:color-mix(in srgb,#d9a441 16%,transparent)}.knowledge-doc-status.failed{color:#a14e3d;background:color-mix(in srgb,#a14e3d 14%,transparent)}.knowledge-doc-status.ready{color:#277359;background:color-mix(in srgb,#2f8f6b 12%,transparent)}

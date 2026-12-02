@@ -17,7 +17,7 @@ Nginx (web 容器)
         MySQL        Redis       Prometheus
                        │
                        ▼
-                  worker（邮件队列）
+                  worker（邮件 / 向量任务）
 ```
 
 - 前端和 API 通过同一个域名访问，Cookie、CORS 和 CSRF 配置更简单
@@ -252,12 +252,14 @@ API 的 5xx 和未捕获异常会上报 Sentry。默认不发送请求体、Cook
 
 - 分布式限流
 - 邮件发送队列
+- 知识库向量生成队列
 - worker 独立消费
 
 开发和测试没有 `REDIS_URL` 时会自动退回：
 
 - 限流使用进程内存
 - 邮件在请求内直接发送
+- 知识库向量在 API 进程内后台生成
 
 生产环境必须保持 Redis 可用。`REDIS_REQUIRED=true` 时，Redis 不可用会让 `/health/ready` 返回 `503`。
 

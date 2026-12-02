@@ -11,7 +11,7 @@ import {
   Upload,
   X
 } from "@lucide/vue";
-import { ref, toRef, watch } from "vue";
+import { onBeforeUnmount, ref, toRef, watch } from "vue";
 import { useModalFocus } from "../composables/useModalFocus";
 import {
   createKnowledgeBase,
@@ -45,13 +45,17 @@ const newBaseName = ref("");
 const newBaseDescription = ref("");
 const textName = ref("");
 const textContent = ref("");
+let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 useModalFocus(toRef(props, "open"), dialog);
 
 watch(
   () => props.open,
   async (open) => {
-    if (!open) return;
+    if (!open) {
+      stopPolling();
+      return;
+    }
     error.value = "";
     showCreate.value = false;
     showText.value = false;
@@ -67,16 +71,60 @@ watch(
   }
 );
 
+onBeforeUnmount(stopPolling);
+
 async function loadDetail(id: string) {
   loadingDetail.value = true;
   error.value = "";
   try {
     detail.value = await fetchKnowledgeBase(id);
+    syncPolling();
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : "知识库加载失败。";
   } finally {
     loadingDetail.value = false;
   }
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function syncPolling() {
+  const hasPending = Boolean(
+    detail.value?.embeddingEnabled &&
+    detail.value.documents.some((document) => document.status === "PROCESSING")
+  );
+  if (!hasPending) {
+    stopPolling();
+    return;
+  }
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    if (!props.open || !activeBaseId.value) {
+      stopPolling();
+      return;
+    }
+    try {
+      const next = await fetchKnowledgeBase(activeBaseId.value);
+      detail.value = next;
+      if (!next.documents.some((document) => document.status === "PROCESSING")) {
+        stopPolling();
+        emit("changed");
+      }
+    } catch {
+      stopPolling();
+    }
+  }, 2_500);
+}
+
+function documentStatusLabel(status: KnowledgeDocumentSummary["status"]) {
+  if (status === "PROCESSING") return "向量化中";
+  if (status === "FAILED") return "索引失败";
+  return "已就绪";
 }
 
 async function openBase(id: string, select = true) {
@@ -247,7 +295,7 @@ function formatSize(size: number) {
                   <p v-if="!detail.documents.length" class="knowledge-docs-empty">还没有文档，先上传一份资料吧。</p>
                   <div v-for="document in detail.documents" :key="document.id" class="knowledge-doc">
                     <FileText :size="15" />
-                    <div><strong>{{ document.name }}</strong><small>{{ formatSize(document.size) }} · {{ document.chunkCount }} 个片段</small></div>
+                    <div><strong>{{ document.name }}</strong><small>{{ formatSize(document.size) }} · {{ document.chunkCount }} 个片段 <em class="knowledge-doc-status" :class="document.status.toLowerCase()">{{ documentStatusLabel(document.status) }}</em></small></div>
                     <button type="button" title="删除文档" @click="removeDocument(document)"><Trash2 :size="14" /></button>
                   </div>
                 </div>

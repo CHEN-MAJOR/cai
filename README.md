@@ -152,7 +152,7 @@ npm run rollback:prod
 生产环境内置：
 
 - Redis 分布式限流
-- BullMQ 邮件队列和独立 worker
+- BullMQ 邮件和知识库向量任务队列，独立 worker
 - 强制 Token 配额
 - 请求 ID 和结构化日志
 - 数据库和上传文件备份脚本
@@ -250,8 +250,10 @@ AI_MODELS="model-a,model-b"
 - 自动切分文档
 - 支持关键词检索和可选语义检索
 - 未配置 Embedding 时自动回退关键词检索
+- 语义向量在后台生成，支持重试和状态展示
 - 回答下方显示参考资料
 - 支持重建语义索引
+- 支持账号级存储配额
 
 语义检索配置示例：
 
@@ -261,6 +263,14 @@ EMBEDDING_MODEL="gemini-embedding-001"
 EMBEDDING_DIMENSIONS=768
 EMBEDDING_MAX_CHUNKS=600
 ```
+
+存储配额：
+
+```env
+USER_STORAGE_QUOTA_MB=1024
+```
+
+`0` 表示不限制。
 
 详细说明见 [docs/knowledge-base.md](docs/knowledge-base.md)。
 

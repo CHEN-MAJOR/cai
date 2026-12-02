@@ -11,6 +11,7 @@ import {
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
+import { assertStorageQuota } from "../../lib/storage.js";
 
 const attachmentParams = z.object({ id: z.string().min(1).max(191) });
 const uploadDirectory = path.resolve(process.cwd(), "uploads");
@@ -32,6 +33,8 @@ export async function attachmentRoutes(app: FastifyInstance) {
 
     const signatureError = validateFileSignature(buffer, extension);
     if (signatureError) return reply.code(415).send({ error: signatureError });
+
+    await assertStorageQuota(user.id, buffer.length);
 
     await mkdir(uploadDirectory, { recursive: true });
     const storageName = `${randomUUID()}${extension}`;

@@ -17,6 +17,7 @@ import {
 } from "../src/modules/web/web-search.js";
 import { validateFileSignature } from "../src/lib/file-text.js";
 import { enqueueEmail } from "../src/lib/jobs.js";
+import { isStorageQuotaExceeded } from "../src/lib/storage.js";
 import { buildToolDefinitions, executeTool } from "../src/modules/tools/tools.js";
 import { isQuotaExceeded } from "../src/modules/usage/quota.js";
 
@@ -101,6 +102,13 @@ test("email jobs fall back to inline delivery without Redis", async () => {
     token: "x".repeat(32)
   });
   assert.equal(result, "inline");
+});
+
+test("storage quota helper enforces account limits", () => {
+  assert.equal(isStorageQuotaExceeded(0, 1024, 0), false);
+  assert.equal(isStorageQuotaExceeded(1024 * 1024 - 1, 1, 1), false);
+  assert.equal(isStorageQuotaExceeded(1024 * 1024, 1, 1), true);
+  assert.equal(isStorageQuotaExceeded(2 * 1024 * 1024, 0, 1), true);
 });
 
 test("model catalog exposes at least one usable model", async () => {

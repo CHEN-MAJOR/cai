@@ -3,7 +3,7 @@ import type {
   KnowledgeDocumentSummary
 } from "@cai/shared";
 import type { KnowledgeBase, KnowledgeDocument, Prisma } from "@prisma/client";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -16,7 +16,9 @@ import {
   validateFileSignature
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
+import { enqueueDocumentIndexing } from "../../lib/jobs.js";
 import { prisma } from "../../lib/prisma.js";
+import { assertStorageQuota } from "../../lib/storage.js";
 import { embedTexts, getEmbeddingConfig } from "./embedding.js";
 import { retrieveKnowledge } from "./retrieval.js";
 
@@ -187,6 +189,8 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       const signatureError = validateFileSignature(buffer, extension);
       if (signatureError) return reply.code(415).send({ error: signatureError });
 
+      await assertStorageQuota(user.id, buffer.length);
+
       await mkdir(knowledgeUploadDirectory, { recursive: true });
       const storageName = `${randomUUID()}${extension}`;
       const storagePath = path.join(knowledgeUploadDirectory, storageName);
@@ -198,7 +202,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
           500_000
         );
         const chunks = chunkText(extractedText);
-        const chunkRecords = await prepareChunks(chunks, request);
+        const chunkRecords = prepareChunks(chunks);
         const document = await prisma.$transaction(async (transaction) => {
           const created = await transaction.knowledgeDocument.create({
             data: {
@@ -209,7 +213,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
               size: buffer.length,
               storagePath,
               extractedText,
-              status: "READY"
+              status: shouldIndexChunks(chunkRecords.length) ? "PROCESSING" : "READY"
             }
           });
           if (chunkRecords.length) {
@@ -226,6 +230,9 @@ export async function knowledgeRoutes(app: FastifyInstance) {
           }
           return { ...created, chunkCount: chunkRecords.length };
         });
+        if (shouldIndexChunks(chunkRecords.length)) {
+          await enqueueDocumentIndexing(document.id, request.log);
+        }
         return reply.code(201).send({ document: mapDocumentWithCount(document) });
       } catch (error) {
         await unlink(storagePath).catch(() => undefined);
@@ -252,8 +259,11 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       });
       if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
+      const textSize = Buffer.byteLength(body.data.content, "utf8");
+      await assertStorageQuota(user.id, textSize);
+
       const chunks = chunkText(body.data.content);
-      const chunkRecords = await prepareChunks(chunks, request);
+      const chunkRecords = prepareChunks(chunks);
       const document = await prisma.$transaction(async (transaction) => {
         const created = await transaction.knowledgeDocument.create({
           data: {
@@ -261,9 +271,9 @@ export async function knowledgeRoutes(app: FastifyInstance) {
             userId: user.id,
             name: body.data.name,
             mimeType: "text/plain",
-            size: Buffer.byteLength(body.data.content, "utf8"),
+            size: textSize,
             extractedText: body.data.content,
-            status: "READY"
+            status: shouldIndexChunks(chunkRecords.length) ? "PROCESSING" : "READY"
           }
         });
         if (chunkRecords.length) {
@@ -280,6 +290,9 @@ export async function knowledgeRoutes(app: FastifyInstance) {
         }
         return { ...created, chunkCount: chunkRecords.length };
       });
+      if (shouldIndexChunks(chunkRecords.length)) {
+        await enqueueDocumentIndexing(document.id, request.log);
+      }
 
       return reply.code(201).send({ document: mapDocumentWithCount(document) });
     }
@@ -413,29 +426,17 @@ type ChunkRecord = {
   embeddingModel: string | null;
 };
 
-async function prepareChunks(
-  chunks: string[],
-  request: FastifyRequest
-): Promise<ChunkRecord[]> {
-  const records: ChunkRecord[] = chunks.map((content) => ({
+function prepareChunks(chunks: string[]): ChunkRecord[] {
+  return chunks.map((content) => ({
     content,
     embeddingModel: null
   }));
+}
+
+function shouldIndexChunks(chunkCount: number) {
+  if (!chunkCount) return false;
   const config = getEmbeddingConfig();
-  if (!config || config.maxChunks <= 0 || !chunks.length) return records;
-
-  const limit = Math.min(chunks.length, config.maxChunks);
-  try {
-    const vectors = await embedTexts(chunks.slice(0, limit));
-    for (let index = 0; index < vectors.length; index += 1) {
-      records[index].embedding = vectors[index] as unknown as Prisma.InputJsonValue;
-      records[index].embeddingModel = config.model;
-    }
-  } catch (error) {
-    request.log.warn(error);
-  }
-
-  return records;
+  return Boolean(config && config.maxChunks > 0);
 }
 
 async function getIndexCounts(knowledgeBaseId: string) {
