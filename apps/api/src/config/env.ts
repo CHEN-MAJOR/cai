@@ -85,6 +85,9 @@ const envSchema = z.object({
   GITHUB_CLIENT_ID: optionalString,
   GITHUB_CLIENT_SECRET: optionalString,
   GITHUB_OAUTH_REDIRECT_URI: optionalUrl,
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  GOOGLE_OAUTH_REDIRECT_URI: optionalUrl,
   DATABASE_URL: z.string().optional(),
   AI_PROVIDER: z
     .enum([

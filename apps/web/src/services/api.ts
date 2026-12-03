@@ -354,7 +354,7 @@ export async function deleteAccount(input: { password: string; confirmation: str
 }
 export async function fetchAuthProviders() {
   const response = await apiFetch("/api/auth/providers");
-  return (await response.json()) as { github: boolean };
+  return (await response.json()) as { github: boolean; google: boolean };
 }
 export function startGithubLogin() {
   window.location.href = `${API_BASE_URL}/api/auth/oauth/github/start`;
@@ -362,12 +362,21 @@ export function startGithubLogin() {
 export function startGithubLink() {
   window.location.href = `${API_BASE_URL}/api/auth/oauth/github/start?mode=link`;
 }
+export function startGoogleLogin() {
+  window.location.href = `${API_BASE_URL}/api/auth/oauth/google/start`;
+}
+export function startGoogleLink() {
+  window.location.href = `${API_BASE_URL}/api/auth/oauth/google/start?mode=link`;
+}
 export async function fetchOAuthAccounts() {
   const response = await apiFetch("/api/auth/oauth/accounts");
   return ((await response.json()) as { accounts: OAuthAccountSummary[] }).accounts;
 }
 export async function unlinkGithub() {
   await apiFetch("/api/auth/oauth/github", { method: "DELETE" });
+}
+export async function unlinkGoogle() {
+  await apiFetch("/api/auth/oauth/google", { method: "DELETE" });
 }
 export async function logout() {
   try {

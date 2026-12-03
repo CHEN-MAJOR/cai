@@ -2,7 +2,7 @@
 
 - [项目说明](../README.md)：功能、快速开始、模型、知识库、联网、Agent、安全和路线图
 - [生产部署](deployment.md)：Docker Compose、Nginx/HTTPS、发布回滚、Redis、监控、备份
-- [第三方登录](oauth.md)：GitHub OAuth 配置、账号绑定规则和安全措施
+- [第三方登录](oauth.md)：GitHub / Google OAuth 配置、账号绑定规则和安全措施
 - [模型配置](model-setup.md)：各供应商接入、模型参数、Embedding、连接测试和代理
 - [知识库 / RAG](knowledge-base.md)：知识库、文档切分、关键词检索、语义检索和引用
 - [联网搜索](web-search.md)：搜索服务、网页读取、来源展示和 SSRF 防护

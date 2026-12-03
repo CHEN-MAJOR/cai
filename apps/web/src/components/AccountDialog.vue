@@ -40,7 +40,10 @@ import {
   revokeAuthSession,
   startGithubLink,
   startGithubLogin,
+  startGoogleLink,
+  startGoogleLogin,
   unlinkGithub,
+  unlinkGoogle,
   type AuthAuditEntry,
   type AuthSessionSummary,
   type AuthUser,
@@ -91,7 +94,7 @@ const deletePassword = ref("");
 const deleteConfirmation = ref("");
 const deleteError = ref("");
 const showDeletePassword = ref(false);
-const providers = ref<{ github: boolean }>({ github: false });
+const providers = ref<{ github: boolean; google: boolean }>({ github: false, google: false });
 const oauthAccounts = ref<OAuthAccountSummary[]>([]);
 const isLoadingOAuth = ref(false);
 
@@ -126,6 +129,9 @@ const canChangePassword = computed(
 );
 const githubAccount = computed(
   () => oauthAccounts.value.find((account) => account.provider === "github") ?? null
+);
+const googleAccount = computed(
+  () => oauthAccounts.value.find((account) => account.provider === "google") ?? null
 );
 
 watch(
@@ -342,7 +348,7 @@ async function loadProviders() {
   try {
     providers.value = await fetchAuthProviders();
   } catch {
-    providers.value = { github: false };
+    providers.value = { github: false, google: false };
   }
 }
 
@@ -362,7 +368,7 @@ async function loadOAuthAccounts() {
 }
 
 async function unlinkGithubAccount() {
-  if (!window.confirm("确定解绑 GitHub？解绑后只能使用邮箱密码登录。")) return;
+  if (!window.confirm("确定解绑 GitHub？解绑后只能使用其他登录方式。")) return;
   busy.value = true;
   error.value = "";
   notice.value = "";
@@ -372,6 +378,22 @@ async function unlinkGithubAccount() {
     notice.value = "GitHub 已解绑。";
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : "解绑 GitHub 失败。";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function unlinkGoogleAccount() {
+  if (!window.confirm("确定解绑 Google？解绑后只能使用其他登录方式。")) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await unlinkGoogle();
+    await loadOAuthAccounts();
+    notice.value = "Google 已解绑。";
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : "解绑 Google 失败。";
   } finally {
     busy.value = false;
   }
@@ -583,6 +605,14 @@ function auditLabel(event: string) {
               <button v-if="githubAccount" type="button" :disabled="busy" @click="unlinkGithubAccount">解绑</button>
               <button v-else-if="providers.github" type="button" :disabled="busy" @click="startGithubLink">绑定</button>
             </div>
+            <div class="account-method">
+              <div>
+                <strong>Google</strong>
+                <small>{{ isLoadingOAuth ? "正在读取绑定状态" : googleAccount ? (googleAccount.email || googleAccount.login || "已绑定") : "未绑定" }}</small>
+              </div>
+              <button v-if="googleAccount" type="button" :disabled="busy" @click="unlinkGoogleAccount">解绑</button>
+              <button v-else-if="providers.google" type="button" :disabled="busy" @click="startGoogleLink">绑定</button>
+            </div>
           </div>
 
           <div class="account-actions">
@@ -719,8 +749,9 @@ function auditLabel(event: string) {
             <button type="button" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
           </div>
 
-          <div v-if="providers.github && (mode === 'login' || mode === 'register')" class="account-oauth">
-            <button type="button" @click="startGithubLogin"><LogIn :size="16" />使用 GitHub 登录</button>
+          <div v-if="(providers.github || providers.google) && (mode === 'login' || mode === 'register')" class="account-oauth">
+            <button v-if="providers.github" type="button" @click="startGithubLogin"><LogIn :size="16" />使用 GitHub 登录</button>
+            <button v-if="providers.google" type="button" @click="startGoogleLogin"><LogIn :size="16" />使用 Google 登录</button>
             <span>或使用邮箱</span>
           </div>
 

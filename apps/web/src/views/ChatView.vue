@@ -243,14 +243,16 @@ async function initializeAuth() {
     currentUser.value = null;
   }
 
-  if (params.get("oauth") === "github") {
+  const oauthProvider = params.get("oauth");
+  if (oauthProvider === "github" || oauthProvider === "google") {
+    const providerLabel = oauthProvider === "google" ? "Google" : "GitHub";
     const status = params.get("status");
     const message = params.get("message");
     const action = params.get("action");
     showAuthNotice(
       status === "success"
-        ? action === "link" ? "GitHub 已绑定到当前账号。" : "GitHub 登录成功。"
-        : message || "GitHub 登录失败，请重试。",
+        ? action === "link" ? `${providerLabel} 已绑定到当前账号。` : `${providerLabel} 登录成功。`
+        : message || `${providerLabel} 登录失败，请重试。`,
       status !== "success"
     );
     removeQueryParams("oauth", "status", "message", "action");

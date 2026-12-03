@@ -24,6 +24,12 @@ import {
   githubAuthorizeUrl,
   githubOAuthConfigured
 } from "../../lib/github-oauth.js";
+import {
+  exchangeGoogleCode,
+  fetchGoogleIdentity,
+  googleAuthorizeUrl,
+  googleOAuthConfigured
+} from "../../lib/google-oauth.js";
 import { resolveUser } from "../../lib/identity.js";
 import { enqueueEmail } from "../../lib/jobs.js";
 import { mailConfigured } from "../../lib/mailer.js";
@@ -252,7 +258,8 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.get("/auth/providers", async () => ({
-    github: githubOAuthConfigured()
+    github: githubOAuthConfigured(),
+    google: googleOAuthConfigured()
   }));
 
   app.get("/auth/oauth/accounts", async (request, reply) => {
@@ -278,37 +285,11 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.delete("/auth/oauth/github", async (request, reply) => {
-    const session = await requireSession(request, reply);
-    if (!session) return;
+    return unlinkOAuthProvider(request, reply, "github", "GitHub");
+  });
 
-    const linked = await prisma.oAuthAccount.findFirst({
-      where: { userId: session.user.id, provider: "github" }
-    });
-
-    if (!linked) {
-      return reply.code(404).send({ error: "尚未绑定 GitHub。" });
-    }
-
-    if (!session.user.passwordHash) {
-      const otherLinks = await prisma.oAuthAccount.count({
-        where: { userId: session.user.id, provider: { not: "github" } }
-      });
-      if (otherLinks === 0) {
-        return reply.code(409).send({
-          error: "这是当前账号唯一的登录方式。请先通过“忘记密码”设置本地密码，再解绑 GitHub。"
-        });
-      }
-    }
-
-    await prisma.oAuthAccount.delete({ where: { id: linked.id } });
-    await recordAuthEvent(request, {
-      event: "oauth_unlink",
-      success: true,
-      userId: session.user.id,
-      email: session.user.email,
-      metadata: { provider: "github" }
-    });
-    return reply.code(204).send();
+  app.delete("/auth/oauth/google", async (request, reply) => {
+    return unlinkOAuthProvider(request, reply, "google", "Google");
   });
 
   app.get(
@@ -324,7 +305,7 @@ export async function authRoutes(app: FastifyInstance) {
       if (mode === "link") {
         const session = await findSession(request);
         if (!session) {
-          return redirectOAuth(reply, "error", "请先登录后再绑定 GitHub。");
+          return redirectOAuth(reply, "github", "error", "请先登录后再绑定 GitHub。");
         }
         reply.setCookie(OAUTH_LINK_COOKIE, session.user.id, {
           path: OAUTH_STATE_PATH,
@@ -354,7 +335,7 @@ export async function authRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
     async (request, reply) => {
       if (!githubOAuthConfigured()) {
-        return redirectOAuth(reply, "error", "GitHub 登录尚未配置。");
+        return redirectOAuth(reply, "github", "error", "GitHub 登录尚未配置。");
       }
 
       const parsed = oauthCallbackQuery.safeParse(request.query);
@@ -364,7 +345,7 @@ export async function authRoutes(app: FastifyInstance) {
       reply.clearCookie(OAUTH_LINK_COOKIE, { path: OAUTH_STATE_PATH });
 
       if (!parsed.success) {
-        return redirectOAuth(reply, "error", "GitHub 回调参数无效。");
+        return redirectOAuth(reply, "github", "error", "GitHub 回调参数无效。");
       }
       if (parsed.data.error) {
         await recordAuthEvent(request, {
@@ -372,7 +353,7 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: parsed.data.error }
         });
-        return redirectOAuth(reply, "error", "GitHub 授权已取消或失败。");
+        return redirectOAuth(reply, "github", "error", "GitHub 授权已取消或失败。");
       }
       if (
         !parsed.data.code ||
@@ -385,7 +366,7 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "state_invalid" }
         });
-        return redirectOAuth(reply, "error", "登录状态已过期，请确认访问域名与 OAuth 回调域名一致后重试。");
+        return redirectOAuth(reply, "github", "error", "登录状态已过期，请确认访问域名与 OAuth 回调域名一致后重试。");
       }
 
       let identity: Awaited<ReturnType<typeof fetchGithubIdentity>>;
@@ -399,7 +380,7 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "exchange_failed" }
         });
-        return redirectOAuth(reply, "error", "GitHub 登录失败，请稍后重试。");
+        return redirectOAuth(reply, "github", "error", "GitHub 登录失败，请稍后重试。");
       }
 
       if (!identity.email || !identity.emailVerified) {
@@ -408,157 +389,114 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "email_unavailable" }
         });
-        return redirectOAuth(reply, "error", "GitHub 账号没有可用的验证邮箱。请在 GitHub 中设置公开邮箱，或为 GitHub App 开启 Email addresses 读取权限。");
+        return redirectOAuth(reply, "github", "error", "GitHub 账号没有可用的验证邮箱。请在 GitHub 中设置公开邮箱，或为 GitHub App 开启 Email addresses 读取权限。");
       }
 
-      let user;
-      let event: "oauth_login" | "oauth_register" | "oauth_link" = "oauth_login";
+      return completeOAuthLogin(request, reply, "github", { ...identity, email: identity.email }, linkUserId);
+    }
+  );
 
-      if (linkUserId) {
+  app.get(
+    "/auth/oauth/google/start",
+    { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      if (!googleOAuthConfigured()) {
+        return reply.code(503).send({ error: "Google 登录尚未配置。" });
+      }
+      const parsed = oauthStartQuery.safeParse(request.query);
+      const mode = parsed.success ? parsed.data.mode ?? "login" : "login";
+
+      if (mode === "link") {
         const session = await findSession(request);
-        if (!session || session.user.id !== linkUserId) {
-          await recordAuthEvent(request, {
-            event: "oauth_error",
-            success: false,
-            metadata: { provider: "github", reason: "link_session_expired" }
-          });
-          return redirectOAuth(reply, "error", "登录已过期，请重新登录后再绑定 GitHub。");
+        if (!session) {
+          return redirectOAuth(reply, "google", "error", "请先登录后再绑定 Google。");
         }
-
-        const existingLink = await prisma.oAuthAccount.findUnique({
-          where: {
-            provider_providerAccountId: {
-              provider: "github",
-              providerAccountId: identity.providerAccountId
-            }
-          }
-        });
-        if (existingLink && existingLink.userId !== session.user.id) {
-          await recordAuthEvent(request, {
-            event: "oauth_error",
-            success: false,
-            userId: session.user.id,
-            email: session.user.email,
-            metadata: { provider: "github", reason: "github_already_linked" }
-          });
-          return redirectOAuth(reply, "error", "该 GitHub 账号已经绑定其他 CAI 账号。");
-        }
-
-        if (existingLink) {
-          await prisma.oAuthAccount.update({
-            where: { id: existingLink.id },
-            data: {
-              login: identity.login,
-              email: identity.email,
-              avatarUrl: identity.avatarUrl
-            }
-          });
-        } else {
-          await prisma.oAuthAccount.create({
-            data: {
-              userId: session.user.id,
-              provider: "github",
-              providerAccountId: identity.providerAccountId,
-              login: identity.login,
-              email: identity.email,
-              avatarUrl: identity.avatarUrl
-            }
-          });
-        }
-
-        await recordAuthEvent(request, {
-          event: "oauth_link",
-          success: true,
-          userId: session.user.id,
-          email: session.user.email,
-          metadata: { provider: "github", login: identity.login }
-        });
-        return redirectOAuth(reply, "success", undefined, "link");
-      }
-
-      const linked = await prisma.oAuthAccount.findUnique({
-        where: {
-          provider_providerAccountId: {
-            provider: "github",
-            providerAccountId: identity.providerAccountId
-          }
-        },
-        include: { user: true }
-      });
-
-      if (linked) {
-        user = await prisma.user.update({
-          where: { id: linked.userId },
-          data: { lastLoginAt: new Date() }
-        });
-        await prisma.oAuthAccount.update({
-          where: { id: linked.id },
-          data: {
-            login: identity.login,
-            email: identity.email,
-            avatarUrl: identity.avatarUrl
-          }
+        reply.setCookie(OAUTH_LINK_COOKIE, session.user.id, {
+          path: OAUTH_STATE_PATH,
+          httpOnly: true,
+          sameSite: "lax",
+          secure: cookieSecure(),
+          maxAge: 10 * 60
         });
       } else {
-        const existingUser = await prisma.user.findUnique({
-          where: { email: identity.email }
-        });
-
-        if (existingUser && !existingUser.emailVerified) {
-          await recordAuthEvent(request, {
-            event: "oauth_error",
-            success: false,
-            userId: existingUser.id,
-            email: existingUser.email,
-            metadata: { provider: "github", reason: "local_email_unverified" }
-          });
-          return redirectOAuth(
-            reply,
-            "error",
-            "该邮箱已有账号但尚未验证，请先用邮箱密码登录，再在账户中绑定 GitHub。"
-          );
-        }
-
-        if (existingUser) {
-          user = await prisma.user.update({
-            where: { id: existingUser.id },
-            data: { lastLoginAt: new Date() }
-          });
-          event = "oauth_link";
-        } else {
-          user = await prisma.user.create({
-            data: {
-              email: identity.email,
-              name: identity.name,
-              emailVerified: true,
-              emailVerifiedAt: new Date(),
-              lastLoginAt: new Date()
-            }
-          });
-          event = "oauth_register";
-        }
-
-        await prisma.oAuthAccount.create({
-          data: {
-            userId: user.id,
-            provider: "github",
-            providerAccountId: identity.providerAccountId,
-            login: identity.login,
-            email: identity.email,
-            avatarUrl: identity.avatarUrl
-          }
-        });
+        reply.clearCookie(OAUTH_LINK_COOKIE, { path: OAUTH_STATE_PATH });
       }
 
-      await createSession(request, reply, user, true);
-      await recordAuthEvent(request, {
-        event,
-        success: true,
-        userId: user.id,
-        email: user.email,
-        metadata: { provider: "github", login: identity.login }
+      const state = randomToken(24);
+      reply.setCookie(OAUTH_STATE_COOKIE, state, {
+        path: OAUTH_STATE_PATH,
+        httpOnly: true,
+        sameSite: "lax",
+        secure: cookieSecure(),
+        maxAge: 10 * 60
       });
-      return redirectOAuth(reply, "success");
+      return reply.redirect(googleAuthorizeUrl(state));
+    }
+  );
+
+  app.get(
+    "/auth/oauth/google/callback",
+    { config: { rateLimit: { max: oauthLimit, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      if (!googleOAuthConfigured()) {
+        return redirectOAuth(reply, "google", "error", "Google 登录尚未配置。");
+      }
+
+      const parsed = oauthCallbackQuery.safeParse(request.query);
+      const stateCookie = request.cookies[OAUTH_STATE_COOKIE];
+      const linkUserId = request.cookies[OAUTH_LINK_COOKIE];
+      reply.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_PATH });
+      reply.clearCookie(OAUTH_LINK_COOKIE, { path: OAUTH_STATE_PATH });
+
+      if (!parsed.success) {
+        return redirectOAuth(reply, "google", "error", "Google 回调参数无效。");
+      }
+      if (parsed.data.error) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "google", reason: parsed.data.error }
+        });
+        return redirectOAuth(reply, "google", "error", "Google 授权已取消或失败。");
+      }
+      if (
+        !parsed.data.code ||
+        !parsed.data.state ||
+        !stateCookie ||
+        !safeEqual(stateCookie, parsed.data.state)
+      ) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "google", reason: "state_invalid" }
+        });
+        return redirectOAuth(reply, "google", "error", "登录状态已过期，请确认访问域名与 OAuth 回调域名一致后重试。");
+      }
+
+      let identity: Awaited<ReturnType<typeof fetchGoogleIdentity>>;
+      try {
+        const accessToken = await exchangeGoogleCode(parsed.data.code);
+        identity = await fetchGoogleIdentity(accessToken);
+      } catch (error) {
+        request.log.warn({ err: error }, "google oauth exchange failed");
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "google", reason: "exchange_failed" }
+        });
+        return redirectOAuth(reply, "google", "error", "Google 登录失败，请稍后重试。");
+      }
+
+      if (!identity.email || !identity.emailVerified) {
+        await recordAuthEvent(request, {
+          event: "oauth_error",
+          success: false,
+          metadata: { provider: "google", reason: "email_unavailable" }
+        });
+        return redirectOAuth(reply, "google", "error", "Google 账号没有可用的验证邮箱。");
+      }
+
+      return completeOAuthLogin(request, reply, "google", { ...identity, email: identity.email }, linkUserId);
     }
   );
 
@@ -1040,14 +978,226 @@ export async function authRoutes(app: FastifyInstance) {
   );
 }
 
+type OAuthProvider = "github" | "google";
+type OAuthIdentity = {
+  providerAccountId: string;
+  login: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  avatarUrl: string | null;
+};
+
+function oauthProviderLabel(provider: OAuthProvider) {
+  return provider === "google" ? "Google" : "GitHub";
+}
+
+async function completeOAuthLogin(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  provider: OAuthProvider,
+  identity: OAuthIdentity,
+  linkUserId: string | undefined
+) {
+  const label = oauthProviderLabel(provider);
+  let user;
+  let event: "oauth_login" | "oauth_register" | "oauth_link" = "oauth_login";
+
+  if (linkUserId) {
+    const session = await findSession(request);
+    if (!session || session.user.id !== linkUserId) {
+      await recordAuthEvent(request, {
+        event: "oauth_error",
+        success: false,
+        metadata: { provider, reason: "link_session_expired" }
+      });
+      return redirectOAuth(reply, provider, "error", "登录已过期，请重新登录后再绑定。");
+    }
+
+    const existingLink = await prisma.oAuthAccount.findUnique({
+      where: {
+        provider_providerAccountId: {
+          provider,
+          providerAccountId: identity.providerAccountId
+        }
+      }
+    });
+    if (existingLink && existingLink.userId !== session.user.id) {
+      await recordAuthEvent(request, {
+        event: "oauth_error",
+        success: false,
+        userId: session.user.id,
+        email: session.user.email,
+        metadata: { provider, reason: `${provider}_already_linked` }
+      });
+      return redirectOAuth(reply, provider, "error", `该 ${label} 账号已经绑定其他 CAI 账号。`);
+    }
+
+    if (existingLink) {
+      await prisma.oAuthAccount.update({
+        where: { id: existingLink.id },
+        data: {
+          login: identity.login,
+          email: identity.email,
+          avatarUrl: identity.avatarUrl
+        }
+      });
+    } else {
+      await prisma.oAuthAccount.create({
+        data: {
+          userId: session.user.id,
+          provider,
+          providerAccountId: identity.providerAccountId,
+          login: identity.login,
+          email: identity.email,
+          avatarUrl: identity.avatarUrl
+        }
+      });
+    }
+
+    await recordAuthEvent(request, {
+      event: "oauth_link",
+      success: true,
+      userId: session.user.id,
+      email: session.user.email,
+      metadata: { provider, login: identity.login }
+    });
+    return redirectOAuth(reply, provider, "success", undefined, "link");
+  }
+
+  const linked = await prisma.oAuthAccount.findUnique({
+    where: {
+      provider_providerAccountId: {
+        provider,
+        providerAccountId: identity.providerAccountId
+      }
+    },
+    include: { user: true }
+  });
+
+  if (linked) {
+    user = await prisma.user.update({
+      where: { id: linked.userId },
+      data: { lastLoginAt: new Date() }
+    });
+    await prisma.oAuthAccount.update({
+      where: { id: linked.id },
+      data: {
+        login: identity.login,
+        email: identity.email,
+        avatarUrl: identity.avatarUrl
+      }
+    });
+  } else {
+    const existingUser = await prisma.user.findUnique({
+      where: { email: identity.email }
+    });
+
+    if (existingUser && !existingUser.emailVerified) {
+      await recordAuthEvent(request, {
+        event: "oauth_error",
+        success: false,
+        userId: existingUser.id,
+        email: existingUser.email,
+        metadata: { provider, reason: "local_email_unverified" }
+      });
+      return redirectOAuth(
+        reply,
+        provider,
+        "error",
+        `该邮箱已有账号但尚未验证，请先用邮箱密码登录，再在账户中绑定 ${label}。`
+      );
+    }
+
+    if (existingUser) {
+      user = await prisma.user.update({
+        where: { id: existingUser.id },
+        data: { lastLoginAt: new Date() }
+      });
+      event = "oauth_link";
+    } else {
+      user = await prisma.user.create({
+        data: {
+          email: identity.email,
+          name: identity.name,
+          emailVerified: true,
+          emailVerifiedAt: new Date(),
+          lastLoginAt: new Date()
+        }
+      });
+      event = "oauth_register";
+    }
+
+    await prisma.oAuthAccount.create({
+      data: {
+        userId: user.id,
+        provider,
+        providerAccountId: identity.providerAccountId,
+        login: identity.login,
+        email: identity.email,
+        avatarUrl: identity.avatarUrl
+      }
+    });
+  }
+
+  await createSession(request, reply, user, true);
+  await recordAuthEvent(request, {
+    event,
+    success: true,
+    userId: user.id,
+    email: user.email,
+    metadata: { provider, login: identity.login }
+  });
+  return redirectOAuth(reply, provider, "success");
+}
+
+async function unlinkOAuthProvider(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  provider: OAuthProvider,
+  label: string
+) {
+  const session = await requireSession(request, reply);
+  if (!session) return;
+
+  const linked = await prisma.oAuthAccount.findFirst({
+    where: { userId: session.user.id, provider }
+  });
+  if (!linked) {
+    return reply.code(404).send({ error: `尚未绑定 ${label}。` });
+  }
+
+  if (!session.user.passwordHash) {
+    const otherLinks = await prisma.oAuthAccount.count({
+      where: { userId: session.user.id, provider: { not: provider } }
+    });
+    if (otherLinks === 0) {
+      return reply.code(409).send({
+        error: `这是当前账号唯一的登录方式。请先通过“忘记密码”设置本地密码，再解绑 ${label}。`
+      });
+    }
+  }
+
+  await prisma.oAuthAccount.delete({ where: { id: linked.id } });
+  await recordAuthEvent(request, {
+    event: "oauth_unlink",
+    success: true,
+    userId: session.user.id,
+    email: session.user.email,
+    metadata: { provider }
+  });
+  return reply.code(204).send();
+}
+
 function redirectOAuth(
   reply: FastifyReply,
+  provider: OAuthProvider,
   status: "success" | "error",
   message?: string,
   action?: "link"
 ) {
   const url = new URL(env.APP_PUBLIC_URL);
-  url.searchParams.set("oauth", "github");
+  url.searchParams.set("oauth", provider);
   url.searchParams.set("status", status);
   if (message) url.searchParams.set("message", message);
   if (action) url.searchParams.set("action", action);

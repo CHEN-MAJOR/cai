@@ -340,6 +340,7 @@ test("github oauth start sets state and callback rejects invalid state", async (
   const providers = await app.inject({ method: "GET", url: "/api/auth/providers" });
   assert.equal(providers.statusCode, 200);
   assert.equal(providers.json().github, true);
+  assert.equal(providers.json().google, true);
 
   const start = await app.inject({ method: "GET", url: "/api/auth/oauth/github/start" });
   assert.equal(start.statusCode, 302);
@@ -357,6 +358,27 @@ test("github oauth start sets state and callback rejects invalid state", async (
   assert.equal(callback.statusCode, 302);
   const callbackLocation = new URL(String(callback.headers.location));
   assert.equal(callbackLocation.searchParams.get("oauth"), "github");
+  assert.equal(callbackLocation.searchParams.get("status"), "error");
+});
+
+test("google oauth start redirects with state and rejects invalid callback", async () => {
+  const start = await app.inject({ method: "GET", url: "/api/auth/oauth/google/start" });
+  assert.equal(start.statusCode, 302);
+  const location = new URL(String(start.headers.location));
+  assert.equal(location.origin, "https://accounts.google.com");
+  assert.equal(location.pathname, "/o/oauth2/v2/auth");
+  assert.equal(location.searchParams.get("client_id"), "test-google-client");
+  assert.equal(location.searchParams.get("scope"), "openid email profile");
+  assert.ok(location.searchParams.get("state"));
+  assert.ok(cookieValue(start, "cai_oauth_state"));
+
+  const callback = await app.inject({
+    method: "GET",
+    url: "/api/auth/oauth/google/callback?code=test&state=invalid-state"
+  });
+  assert.equal(callback.statusCode, 302);
+  const callbackLocation = new URL(String(callback.headers.location));
+  assert.equal(callbackLocation.searchParams.get("oauth"), "google");
   assert.equal(callbackLocation.searchParams.get("status"), "error");
 });
 
@@ -409,6 +431,22 @@ test("github account binding can be started and unlinked safely", async () => {
     });
     assert.equal(unlinked.statusCode, 204);
     assert.equal(await prisma.oAuthAccount.count({ where: { userId } }), 0);
+
+    await prisma.oAuthAccount.create({
+      data: {
+        userId,
+        provider: "google",
+        providerAccountId: `google-${Date.now()}`,
+        login: email,
+        email
+      }
+    });
+    const googleUnlinked = await app.inject({
+      method: "DELETE",
+      url: "/api/auth/oauth/google",
+      headers: authHeaders(session, csrf)
+    });
+    assert.equal(googleUnlinked.statusCode, 204);
 
     await prisma.user.update({
       where: { id: userId },
