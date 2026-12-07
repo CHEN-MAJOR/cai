@@ -108,6 +108,21 @@ test("conversation search matches message content and shows empty state", async 
   await expect(page.locator(".no-results")).toBeVisible();
 });
 
+test("oauth login buttons use official provider icons", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".profile-card").click();
+  const dialog = page.locator(".account-dialog");
+  await expect(dialog).toBeVisible();
+
+  const github = dialog.getByRole("button", { name: "使用 GitHub 登录" });
+  await expect(github).toBeVisible();
+  await expect(github.locator('.oauth-provider-icon[data-provider="github"] svg path')).toHaveCount(1);
+
+  const google = dialog.getByRole("button", { name: "使用 Google 登录" });
+  await expect(google).toBeVisible();
+  await expect(google.locator('.oauth-provider-icon[data-provider="google"] svg path')).toHaveCount(4);
+});
+
 test("registered user can export data and delete the account", async ({ page, request }) => {
   const email = `e2e-account-${Date.now()}@example.com`;
   const password = "Cai-E2e-Pass-2026";

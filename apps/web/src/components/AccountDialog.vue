@@ -22,6 +22,7 @@ import {
 } from "@lucide/vue";
 import { computed, ref, toRef, watch } from "vue";
 import { useModalFocus } from "../composables/useModalFocus";
+import OAuthProviderIcon from "./OAuthProviderIcon.vue";
 import {
   changePassword,
   deleteAccount,
@@ -753,8 +754,8 @@ function auditLabel(event: string) {
           </div>
 
           <div v-if="(providers.github || providers.google) && (mode === 'login' || mode === 'register')" class="account-oauth">
-            <button v-if="providers.github" type="button" @click="startGithubLogin"><LogIn :size="16" />使用 GitHub 登录</button>
-            <button v-if="providers.google" type="button" @click="startGoogleLogin"><LogIn :size="16" />使用 Google 登录</button>
+            <button v-if="providers.github" type="button" @click="startGithubLogin"><OAuthProviderIcon provider="github" />使用 GitHub 登录</button>
+            <button v-if="providers.google" type="button" @click="startGoogleLogin"><OAuthProviderIcon provider="google" />使用 Google 登录</button>
             <span>或使用邮箱</span>
           </div>
 

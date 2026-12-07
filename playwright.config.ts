@@ -25,6 +25,10 @@ export default defineConfig({
         PORT: "4100",
         AI_PROVIDER: "mock",
         AUTH_DEV_EXPOSE_TOKENS: "true",
+        GITHUB_CLIENT_ID: "test-client",
+        GITHUB_CLIENT_SECRET: "test-secret",
+        GOOGLE_CLIENT_ID: "test-google-client",
+        GOOGLE_CLIENT_SECRET: "test-google-secret",
         WEB_ORIGIN: "http://127.0.0.1:5174",
         APP_PUBLIC_URL: "http://127.0.0.1:5174"
       }
