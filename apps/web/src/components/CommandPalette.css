@@ -116,6 +116,15 @@
   border-top: 1px solid color-mix(in srgb, var(--border) 64%, transparent);
 }
 
+.command-palette-searching {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .command-palette-section-heading {
   display: flex;
   align-items: center;

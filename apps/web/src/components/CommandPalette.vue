@@ -4,6 +4,7 @@ import {
   Command,
   CornerDownLeft,
   LibraryBig,
+  LoaderCircle,
   MessageSquarePlus,
   MessageSquareText,
   Search,
@@ -23,11 +24,13 @@ import {
   type ComponentPublicInstance,
   type CSSProperties
 } from "vue";
+import { searchConversations } from "../services/api";
 import "./CommandPalette.css";
 
 export interface CommandPaletteConversation {
   id: string;
   title: string;
+  snippet?: string;
 }
 
 export interface CommandPalettePrompt {
@@ -81,6 +84,10 @@ const query = ref("");
 const activeIndex = ref(0);
 const searchInput = ref<HTMLInputElement | null>(null);
 const optionRefs = ref(new Map<string, HTMLElement>());
+const serverConversations = ref<Array<{ id: string; title: string; snippet?: string }> | null>(null);
+const isSearchingConversations = ref(false);
+let conversationSearchTimer: ReturnType<typeof setTimeout> | undefined;
+let conversationSearchId = 0;
 
 const themeLabel = computed(() => ({
   light: "当前为浅色模式",
@@ -139,17 +146,17 @@ function matchesQuery(item: CommandItem) {
 const sections = computed<CommandSection[]>(() => {
   const hasQuery = Boolean(normalizedQuery.value);
   const actions = actionItems.value.filter(matchesQuery);
-  const conversations = props.conversations
-    .map<CommandItem>((conversation) => ({
-      id: `conversation-${conversation.id}`,
-      kind: "conversation",
-      label: conversation.title || "未命名对话",
-      description: "继续这段对话",
-      searchText: conversation.title,
-      icon: MessageSquareText,
-      value: conversation.id
-    }))
-    .filter(matchesQuery)
+  const conversationSource = serverConversations.value ?? props.conversations;
+  const conversationItems = conversationSource.map<CommandItem>((conversation) => ({
+    id: `conversation-${conversation.id}`,
+    kind: "conversation",
+    label: conversation.title || "未命名对话",
+    description: conversation.snippet ?? "继续这段对话",
+    searchText: `${conversation.title} ${conversation.snippet ?? ""}`,
+    icon: MessageSquareText,
+    value: conversation.id
+  }));
+  const conversations = (serverConversations.value ? conversationItems : conversationItems.filter(matchesQuery))
     .slice(0, hasQuery ? 20 : 6);
   const prompts = props.prompts
     .map<CommandItem>((prompt) => ({
@@ -177,11 +184,45 @@ const activeDescendant = computed(() => activeItem.value ? `command-option-${act
 
 watch(() => props.open, async (open) => {
   if (!open) return;
+  if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
+  conversationSearchId += 1;
+  serverConversations.value = null;
+  isSearchingConversations.value = false;
   query.value = "";
   activeIndex.value = 0;
   await nextTick();
   searchInput.value?.focus();
   searchInput.value?.select();
+});
+
+watch(normalizedQuery, () => {
+  if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
+  const keyword = query.value.trim();
+  if (keyword.length < 2) {
+    conversationSearchId += 1;
+    serverConversations.value = null;
+    isSearchingConversations.value = false;
+    return;
+  }
+
+  const requestId = ++conversationSearchId;
+  serverConversations.value = null;
+  isSearchingConversations.value = true;
+  conversationSearchTimer = setTimeout(async () => {
+    try {
+      const page = await searchConversations(keyword, { limit: 20 });
+      if (requestId !== conversationSearchId) return;
+      serverConversations.value = page.conversations.map((conversation) => ({
+        id: conversation.id,
+        title: conversation.title,
+        snippet: conversation.searchSnippet
+      }));
+    } catch {
+      if (requestId === conversationSearchId) serverConversations.value = null;
+    } finally {
+      if (requestId === conversationSearchId) isSearchingConversations.value = false;
+    }
+  }, 250);
 });
 
 watch([normalizedQuery, commandItems], async () => {
@@ -262,7 +303,11 @@ function staggerStyle(index: number): StaggerStyle {
 }
 
 onMounted(() => window.addEventListener("keydown", handleWindowKeydown));
-onBeforeUnmount(() => window.removeEventListener("keydown", handleWindowKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleWindowKeydown);
+  if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
+  conversationSearchId += 1;
+});
 </script>
 
 <template>
@@ -320,6 +365,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleWindowKeydown)
             role="listbox"
             aria-label="命令搜索结果"
           >
+            <div v-if="isSearchingConversations" class="command-palette-searching" role="status">
+              <LoaderCircle class="spin" :size="14" aria-hidden="true" />
+              正在搜索对话
+            </div>
             <template v-if="commandItems.length">
               <section v-for="section in sections" :key="section.id" class="command-palette-section">
                 <div class="command-palette-section-heading" aria-hidden="true">
@@ -356,7 +405,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleWindowKeydown)
               </section>
             </template>
 
-            <div v-else class="command-palette-empty" role="status">
+            <div v-else-if="!isSearchingConversations" class="command-palette-empty" role="status">
               <span><Search :size="22" /></span>
               <strong>没有找到相关内容</strong>
               <p>试试会话标题、提示词分类或功能名称</p>

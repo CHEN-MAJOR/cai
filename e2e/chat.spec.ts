@@ -111,6 +111,36 @@ test("conversation search matches message content and shows empty state", async 
   await expect(page.locator(".no-results")).toBeVisible();
 });
 
+test("command palette searches all conversations on the server", async ({ page }) => {
+  await page.goto("/");
+  const composer = page.getByLabel("消息内容");
+  await composer.fill("E2E 命令面板会话");
+  await composer.press("Enter");
+  await expect(page.locator(".message-row.assistant")).toHaveCount(1, { timeout: 30_000 });
+
+  await composer.fill("palette-needle 只在消息中的关键词");
+  await composer.press("Enter");
+  await expect(page.locator(".message-row.assistant")).toHaveCount(2, { timeout: 30_000 });
+
+  await page.keyboard.press("Control+K");
+  const palette = page.locator(".command-palette");
+  await expect(palette).toBeVisible();
+  const responsePromise = page.waitForResponse((response) =>
+    response.request().method() === "GET" &&
+    response.url().includes("/api/conversations?") &&
+    response.url().includes("q=palette-needle")
+  );
+  await palette.getByRole("combobox").fill("palette-needle");
+  await responsePromise;
+
+  const option = palette.locator(".command-palette-option").filter({ hasText: "E2E 命令面板会话" });
+  await expect(option).toBeVisible();
+  await expect(option.locator("small")).toContainText("palette-needle");
+
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+});
+
 test("oauth login buttons use official provider icons", async ({ page }) => {
   await page.goto("/");
   await page.locator(".profile-card").click();
