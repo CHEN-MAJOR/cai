@@ -50,7 +50,7 @@ import {
   type AuthUser,
   type OAuthAccountSummary
 } from "../services/api";
-import "./account-dialog.css";
+import "./account-dialog.scss";
 
 const props = defineProps<{
   open: boolean;

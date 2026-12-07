@@ -17,7 +17,7 @@ import {
   X
 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
-import "./WorkspaceLibrary.css";
+import "./WorkspaceLibrary.scss";
 
 export type WorkspaceLibraryTab = "groups" | "prompts";
 

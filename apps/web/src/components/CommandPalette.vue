@@ -25,7 +25,7 @@ import {
   type CSSProperties
 } from "vue";
 import { searchConversations } from "../services/api";
-import "./CommandPalette.css";
+import "./CommandPalette.scss";
 
 export interface CommandPaletteConversation {
   id: string;

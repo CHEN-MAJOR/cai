@@ -22,7 +22,7 @@ import {
   reindexKnowledgeBase,
   uploadKnowledgeDocument
 } from "../services/api";
-import "./knowledge-library.css";
+import "./knowledge-library.scss";
 
 const props = defineProps<{
   open: boolean;

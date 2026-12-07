@@ -5,7 +5,7 @@ import { computed, ref, toRef, watch } from "vue";
 import { useModalFocus } from "../composables/useModalFocus";
 import { fetchUsageSummary } from "../services/api";
 import { useChatStore } from "../stores/chat";
-import "./usage-dialog.css";
+import "./usage-dialog.scss";
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();

@@ -1,8 +1,10 @@
 /*
  * CAI design system layer
  * Loaded after component styles so shared accessibility and semantic rules win.
- * Tokens live in base.css; this file enforces their consistent use.
+ * Tokens live in base.scss; this file enforces their consistent use.
  */
+
+@use "./mixins" as *;
 
 :root {
   color-scheme: light;
@@ -56,8 +58,7 @@ textarea:focus-visible,
 summary:focus-visible,
 a[href]:focus-visible,
 [tabindex]:not([tabindex="-1"]):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  @include focus-ring;
 }
 
 button:disabled,
@@ -253,6 +254,6 @@ textarea:disabled {
   summary:focus-visible,
   a[href]:focus-visible,
   [tabindex]:not([tabindex="-1"]):focus-visible {
-    outline: 2px solid Highlight;
+    @include focus-ring(Highlight);
   }
 }

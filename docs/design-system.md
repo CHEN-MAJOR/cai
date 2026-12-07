@@ -4,7 +4,7 @@
 
 ## 1. 设计令牌
 
-统一定义在 `apps/web/src/styles/base.css` 的 `:root`，暗色主题在 `:root[data-theme="dark"]` 中覆盖。
+统一定义在 `apps/web/src/styles/base.scss` 的 `:root`，暗色主题在 `:root[data-theme="dark"]` 中覆盖。
 
 ### 字体
 
@@ -94,8 +94,17 @@
 
 ## 6. 样式落地顺序
 
-1. `base.css`：令牌、布局和基础组件
-2. 组件 CSS：组件私有样式
-3. `design-system.css`：全局可访问性、语义色和统一交互兜底
+1. `base.scss`：令牌、布局和基础组件
+2. 组件 SCSS：组件私有样式
+3. `design-system.scss`：全局可访问性、语义色和统一交互兜底
 
 组件内不要重复定义全局语义色和焦点样式。
+
+## 7. SCSS 工程规范
+
+- 全站样式统一使用 `.scss`
+- 全局可复用 mixin 放在 `styles/_mixins.scss`
+- 组件样式与组件同名，放在组件目录内
+- 优先使用 CSS 自定义属性承载主题令牌，SCSS 用于 mixin、嵌套和编译期逻辑
+- 新增样式必须复用现有令牌，避免继续堆叠独立魔法数字
+- 使用 `@use` 引入 SCSS 模块，不使用已废弃的 `@import`

@@ -18,7 +18,7 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { Marked, Renderer } from "marked";
 import { computed, onUnmounted, ref } from "vue";
 
-import "./markdown-content.css";
+import "./markdown-content.scss";
 
 const props = defineProps<{ content: string }>();
 
