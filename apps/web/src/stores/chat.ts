@@ -289,6 +289,25 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  async function buildConversationExport() {
+    const conversationId = activeConversationId.value;
+    if (!conversationId) return null;
+    let before: string | null = null;
+    let all: ChatMessage[] = [];
+    for (let pageIndex = 0; pageIndex < 1_000; pageIndex += 1) {
+      const page = await fetchMessagePage(conversationId, { limit: 100, before });
+      all = [...page.messages, ...all];
+      if (!page.hasMore || !page.nextCursor) break;
+      before = page.nextCursor;
+    }
+    const path = buildActivePath(all, branchSelections.value)
+      .filter((message) => message.role !== "assistant" || message.content.trim());
+    return {
+      title: conversations.value.find((item) => item.id === conversationId)?.title ?? "CAI 对话",
+      messages: path
+    };
+  }
+
   function startNewConversation() {
     if (isStreaming.value) return;
     activeConversationId.value = null;
@@ -500,10 +519,10 @@ export const useChatStore = defineStore("chat", () => {
   });
 
   return {
-    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
+    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, buildConversationExport, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
     errorMessage, hasMoreConversations, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMoreConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, resetConversationQuery, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, reportError: showError, resetConversationQuery, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
     setConversationFilter, setConversationGroup,
     startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };

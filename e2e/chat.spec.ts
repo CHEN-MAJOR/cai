@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 const guestId = `e2e-guest-${Date.now()}`;
@@ -39,6 +40,16 @@ test("guest can chat and reload conversation history", async ({ page }) => {
   await page.reload();
   await expect(page.locator(".message-row.user").getByText("E2E 历史与分页测试")).toBeVisible();
   await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator('.header-settings[title="导出 Markdown"]').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.md$/);
+  const downloadPath = await download.path();
+  expect(downloadPath).toBeTruthy();
+  const markdown = await readFile(downloadPath!, "utf8");
+  expect(markdown).toContain("E2E 历史与分页测试");
+  expect(markdown).toContain("mock 模型返回的流式内容");
 });
 
 test("conversation filters query the server across favorite and archive views", async ({ page }) => {

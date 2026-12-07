@@ -134,6 +134,7 @@ const workspaceTab = ref<"groups" | "prompts">("groups");
 const showScrollButton = ref(false);
 const shouldAutoScroll = ref(true);
 const copiedMessageId = ref<string | null>(null);
+const isExportingConversation = ref(false);
 const deleteDialog = ref<HTMLDialogElement | null>(null);
 const pendingDelete = ref<ConversationSummary | null>(null);
 const isDeleting = ref(false);
@@ -786,20 +787,38 @@ async function removeAttachment(file: AttachmentSummary) {
   await deleteAttachment(file.id);
   attachments.value = attachments.value.filter((item) => item.id !== file.id);
 }
-function exportConversation() {
-  if (!chatStore.messages.length) return;
-  const title = chatStore.activeConversation?.title || "CAI 对话";
-  const body = chatStore.messages.map((message) => {
-    const role = message.role === "user" ? "你" : "CAI";
-    return `## ${role}\n\n${message.content}\n`;
-  }).join("\n");
-  const blob = new Blob([`# ${title}\n\n${body}`], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${title.replace(/[\\/:*?\"<>|]/g, "-")}.md`;
-  link.click();
-  URL.revokeObjectURL(url);
+async function exportConversation() {
+  if (isExportingConversation.value || chatStore.isStreaming) return;
+  isExportingConversation.value = true;
+  try {
+    const snapshot = await chatStore.buildConversationExport();
+    if (!snapshot || !snapshot.messages.length) return;
+    const body = snapshot.messages.map((message) => {
+      const role = message.role === "user" ? "你" : message.role === "system" ? "系统" : "CAI";
+      const sections = [`## ${role}\n\n${message.content}`];
+      if (message.attachments.length) sections.push(`**附件**：${message.attachments.map((file) => file.name).join("、")}`);
+      const sources = [
+        ...message.citations.map((citation) => `- 知识库：${citation.documentName}`),
+        ...message.webCitations.map((citation) => `- 网页：[${citation.title}](${citation.url})`)
+      ];
+      if (sources.length) sections.push(`**引用来源**\n\n${sources.join("\n")}`);
+      return `${sections.join("\n\n")}\n`;
+    }).join("\n");
+    const markdown = `# ${snapshot.title}\n\n> 导出时间：${new Date().toLocaleString("zh-CN")}\n\n${body}`;
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${snapshot.title.replace(/[\\/:*?\"<>|]/g, "-").trim() || "cai-conversation"}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  } catch (error) {
+    chatStore.reportError(error);
+  } finally {
+    isExportingConversation.value = false;
+  }
 }
 function selectConversation(id: string) {
   shouldAutoScroll.value = true;
@@ -1122,7 +1141,7 @@ async function confirmDelete() {
         <span class="status-pill" :class="{ streaming: chatStore.isStreaming, offline: chatStore.isServiceAvailable === false }"><LoaderCircle v-if="chatStore.isStreaming" class="spin" :size="14" /><span v-else class="status-dot" />{{ chatStore.isStreaming ? "正在思考" : chatStore.isServiceAvailable === false ? "离线" : "在线" }}</span>
         <button class="header-settings icon-button" type="button" title="用量统计" @click="isUsageOpen = true"><ChartColumn :size="19" /></button>
         <button class="header-settings icon-button" type="button" title="工作区资料库" @click="openWorkspace('prompts')"><Library :size="19" /></button>
-        <button v-if="chatStore.messages.length" class="header-settings icon-button" type="button" title="导出 Markdown" @click="exportConversation"><Download :size="19" /></button>
+        <button v-if="chatStore.messages.length" class="header-settings icon-button" type="button" title="导出 Markdown" :disabled="isExportingConversation || chatStore.isStreaming" @click="exportConversation"><LoaderCircle v-if="isExportingConversation" class="spin" :size="19" /><Download v-else :size="19" /></button>
         <button ref="settingsTrigger" class="header-settings personalize-button icon-button" type="button" title="个性化设置" aria-label="打开个性化设置" @click="isSettingsOpen = true"><Settings2 :size="19" /></button>
       </header>
 
