@@ -317,6 +317,110 @@ test("conversation pagination returns offsets, filters and group counts", async 
   }
 });
 
+test("bulk conversation updates and deletion are user scoped", async () => {
+  const userId = `test-bulk-${Date.now()}`;
+  const otherUserId = `test-bulk-other-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+
+  try {
+    await prisma.user.create({ data: { id: userId, name: "批量操作测试" } });
+    await prisma.user.create({ data: { id: otherUserId, name: "其他用户" } });
+    const group = await prisma.conversationGroup.create({ data: { userId, name: "批量分组" } });
+    const [first, second, third] = await Promise.all([
+      prisma.conversation.create({ data: { userId, title: "批量 A" } }),
+      prisma.conversation.create({ data: { userId, title: "批量 B" } }),
+      prisma.conversation.create({ data: { userId, title: "批量 C" } })
+    ]);
+    const other = await prisma.conversation.create({ data: { userId: otherUserId, title: "其他用户会话" } });
+
+    const favorite = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [first.id, second.id], isFavorite: true }
+    });
+    assert.equal(favorite.statusCode, 200);
+    assert.equal(favorite.json().updated, 2);
+
+    const favorites = await app.inject({
+      method: "GET",
+      url: "/api/conversations?filter=favorites",
+      headers
+    });
+    assert.deepEqual(
+      favorites.json().conversations.map((item: { title: string }) => item.title).sort(),
+      ["批量 A", "批量 B"]
+    );
+
+    const moved = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [first.id], groupId: group.id }
+    });
+    assert.equal(moved.statusCode, 200);
+    const grouped = await app.inject({
+      method: "GET",
+      url: `/api/conversations?groupId=${group.id}`,
+      headers
+    });
+    assert.deepEqual(grouped.json().conversations.map((item: { title: string }) => item.title), ["批量 A"]);
+
+    const archived = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [first.id], isArchived: true }
+    });
+    assert.equal(archived.statusCode, 200);
+    const archivedList = await app.inject({
+      method: "GET",
+      url: "/api/conversations?filter=archived",
+      headers
+    });
+    assert.deepEqual(archivedList.json().conversations.map((item: { title: string }) => item.title), ["批量 A"]);
+
+    const removed = await app.inject({
+      method: "DELETE",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [second.id] }
+    });
+    assert.equal(removed.statusCode, 200);
+    assert.equal(removed.json().deleted, 1);
+
+    const removedOther = await app.inject({
+      method: "DELETE",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [other.id] }
+    });
+    assert.equal(removedOther.statusCode, 200);
+    assert.equal(removedOther.json().deleted, 0);
+    assert.ok(await prisma.conversation.findUnique({ where: { id: other.id } }));
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [third.id] }
+    });
+    assert.equal(invalid.statusCode, 400);
+
+    const invalidGroup = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/bulk",
+      headers,
+      payload: { ids: [third.id], groupId: "missing-group" }
+    });
+    assert.equal(invalidGroup.statusCode, 400);
+  } finally {
+    await prisma.conversation.deleteMany({ where: { userId: { in: [userId, otherUserId] } } });
+    await prisma.conversationGroup.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } });
+  }
+});
+
 test("conversation search paginates and respects filters", async () => {
   const userId = `test-conversation-search-${Date.now()}`;
   const headers = { "x-user-id": userId };

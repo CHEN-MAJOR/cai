@@ -41,6 +41,17 @@ const updateConversationSchema = z.object({
   aiModel: z.string().min(1).max(120).optional(),
   knowledgeBaseId: z.string().min(1).max(191).nullable().optional()
 }).refine((value) => Object.keys(value).length > 0);
+const bulkConversationIdsSchema = z.object({
+  ids: z.array(z.string().min(1).max(191)).min(1).max(200)
+});
+const bulkUpdateConversationsSchema = bulkConversationIdsSchema.extend({
+  isFavorite: z.boolean().optional(),
+  isArchived: z.boolean().optional(),
+  groupId: z.string().min(1).max(191).nullable().optional()
+}).refine(
+  (value) => value.isFavorite !== undefined || value.isArchived !== undefined || value.groupId !== undefined,
+  { message: "没有需要更新的字段。" }
+);
 const chatStreamRequestSchema = z.object({
   conversationId: z.string().min(1).max(191).optional(),
   message: z.string().trim().min(1).max(50_000),
@@ -136,6 +147,34 @@ export async function chatRoutes(app: FastifyInstance) {
       ungroupedCount,
       searched: Boolean(keyword)
     };
+  });
+
+  app.patch("/conversations/bulk", async (request, reply) => {
+    const user = await resolveUser(request);
+    const parsed = bulkUpdateConversationsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    if (parsed.data.groupId && !(await ownsGroup(user.id, parsed.data.groupId))) {
+      return reply.code(400).send({ error: "会话分组不存在。" });
+    }
+    const updated = await prisma.conversation.updateMany({
+      where: { id: { in: parsed.data.ids }, userId: user.id },
+      data: {
+        ...(parsed.data.isFavorite !== undefined ? { isFavorite: parsed.data.isFavorite } : {}),
+        ...(parsed.data.isArchived !== undefined ? { isArchived: parsed.data.isArchived } : {}),
+        ...(parsed.data.groupId !== undefined ? { groupId: parsed.data.groupId } : {})
+      }
+    });
+    return { updated: updated.count };
+  });
+
+  app.delete("/conversations/bulk", async (request, reply) => {
+    const user = await resolveUser(request);
+    const parsed = bulkConversationIdsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const deleted = await prisma.conversation.deleteMany({
+      where: { id: { in: parsed.data.ids }, userId: user.id }
+    });
+    return { deleted: deleted.count };
   });
 
   app.post("/conversations", async (request, reply) => {

@@ -1,7 +1,7 @@
 import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation, type ConversationFilter } from "../services/api";
+import { bulkDeleteConversations as bulkDeleteConversationsApi, bulkUpdateConversations as bulkUpdateConversationsApi, deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation, type ConversationFilter } from "../services/api";
 import { createBrowserId } from "../utils/id";
 import { buildActivePath, parentKey } from "../utils/messagePath";
 
@@ -350,6 +350,28 @@ export const useChatStore = defineStore("chat", () => {
     } catch (error) { showError(error); return false; }
   }
 
+  async function bulkUpdateConversationList(
+    ids: string[],
+    updates: { isFavorite?: boolean; isArchived?: boolean; groupId?: string | null }
+  ) {
+    if (!ids.length) return false;
+    try {
+      await bulkUpdateConversationsApi(ids, updates);
+      await loadConversations();
+      return true;
+    } catch (error) { showError(error); return false; }
+  }
+
+  async function bulkRemoveConversationList(ids: string[]) {
+    if (!ids.length || isStreaming.value) return false;
+    try {
+      await bulkDeleteConversationsApi(ids);
+      if (activeConversationId.value && ids.includes(activeConversationId.value)) startNewConversation();
+      await loadConversations();
+      return true;
+    } catch (error) { showError(error); return false; }
+  }
+
   async function sendMessage(content: string, options: SendOptions = {}) {
     const message = content.trim();
     if (!message || isStreaming.value) return;
@@ -519,7 +541,7 @@ export const useChatStore = defineStore("chat", () => {
   });
 
   return {
-    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, buildConversationExport, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
+    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, buildConversationExport, bulkRemoveConversationList, bulkUpdateConversationList, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
     errorMessage, hasMoreConversations, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMoreConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
     loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, reportError: showError, resetConversationQuery, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,

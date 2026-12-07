@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
 import {
-  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, History, Library, LoaderCircle, Menu,
+  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, History, Library, ListChecks, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
   Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
@@ -137,6 +137,11 @@ const copiedMessageId = ref<string | null>(null);
 const isExportingConversation = ref(false);
 const deleteDialog = ref<HTMLDialogElement | null>(null);
 const pendingDelete = ref<ConversationSummary | null>(null);
+const pendingBulkDelete = ref<string[] | null>(null);
+const isSelectingConversations = ref(false);
+const selectedConversationIds = ref<string[]>([]);
+const isBulkBusy = ref(false);
+const bulkGroupId = ref("");
 const isDeleting = ref(false);
 const deleteError = ref("");
 const attachments = ref<AttachmentSummary[]>([]);
@@ -192,6 +197,13 @@ const filteredConversations = computed(() => {
 const visibleMessages = computed(() => chatStore.messages.filter((message, index) =>
   Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
 ));
+const selectedConversationSet = computed(() => new Set(selectedConversationIds.value));
+const allVisibleSelected = computed(() =>
+  filteredConversations.value.length > 0 &&
+  filteredConversations.value.every((conversation) => selectedConversationSet.value.has(conversation.id))
+);
+const bulkFavoriteLabel = computed(() => chatStore.conversationFilter === "favorites" ? "取消" : "收藏");
+const bulkArchiveLabel = computed(() => chatStore.conversationFilter === "archived" ? "恢复" : "归档");
 
 function snippetParts(text: string) {
   const keyword = searchQuery.value.trim();
@@ -971,6 +983,69 @@ function formatMessageTime(value: string) {
 }
 function requestDelete(conversation: ConversationSummary) {
   pendingDelete.value = conversation;
+  pendingBulkDelete.value = null;
+  deleteError.value = "";
+  void nextTick(() => deleteDialog.value?.showModal());
+}
+function enterConversationSelection() {
+  if (chatStore.isStreaming) return;
+  isSelectingConversations.value = true;
+  selectedConversationIds.value = [];
+  bulkGroupId.value = "";
+}
+function resetConversationSelection() {
+  isSelectingConversations.value = false;
+  selectedConversationIds.value = [];
+  bulkGroupId.value = "";
+}
+function cancelConversationSelection() {
+  if (isBulkBusy.value) return;
+  resetConversationSelection();
+}
+function toggleConversationSelection(id: string) {
+  selectedConversationIds.value = selectedConversationIds.value.includes(id)
+    ? selectedConversationIds.value.filter((item) => item !== id)
+    : [...selectedConversationIds.value, id];
+}
+function toggleSelectAllVisible() {
+  const visibleIds = filteredConversations.value.map((conversation) => conversation.id);
+  if (allVisibleSelected.value) {
+    const visible = new Set(visibleIds);
+    selectedConversationIds.value = selectedConversationIds.value.filter((id) => !visible.has(id));
+  } else {
+    selectedConversationIds.value = [...new Set([...selectedConversationIds.value, ...visibleIds])];
+  }
+}
+function handleConversationClick(conversation: ConversationSummary) {
+  if (isSelectingConversations.value) toggleConversationSelection(conversation.id);
+  else selectConversation(conversation.id);
+}
+async function applyBulkConversationUpdate(updates: { isFavorite?: boolean; isArchived?: boolean; groupId?: string | null }) {
+  const ids = [...selectedConversationIds.value];
+  if (!ids.length || isBulkBusy.value) return;
+  isBulkBusy.value = true;
+  try {
+    const ok = await chatStore.bulkUpdateConversationList(ids, updates);
+    if (!ok) return;
+    if (updates.isArchived === true && chatStore.activeConversationId && ids.includes(chatStore.activeConversationId)) startNewConversation();
+    resetConversationSelection();
+    if (isServerSearchActive.value) refreshServerSearch();
+  } finally { isBulkBusy.value = false; }
+}
+function bulkFavoriteConversations() {
+  void applyBulkConversationUpdate({ isFavorite: chatStore.conversationFilter !== "favorites" });
+}
+function bulkArchiveConversations() {
+  void applyBulkConversationUpdate({ isArchived: chatStore.conversationFilter !== "archived" });
+}
+function handleBulkGroupChange(event: Event) {
+  const groupId = (event.target as HTMLSelectElement).value || null;
+  void applyBulkConversationUpdate({ groupId });
+}
+function requestBulkDelete() {
+  if (!selectedConversationIds.value.length || isBulkBusy.value) return;
+  pendingBulkDelete.value = [...selectedConversationIds.value];
+  pendingDelete.value = null;
   deleteError.value = "";
   void nextTick(() => deleteDialog.value?.showModal());
 }
@@ -1023,14 +1098,32 @@ function cancelDelete() {
   if (isDeleting.value) return;
   deleteDialog.value?.close();
   pendingDelete.value = null;
+  pendingBulkDelete.value = null;
   deleteError.value = "";
 }
 async function confirmDelete() {
   const conversation = pendingDelete.value;
-  if (!conversation || isDeleting.value) return;
+  const bulkIds = pendingBulkDelete.value;
+  if ((!conversation && !bulkIds) || isDeleting.value) return;
   isDeleting.value = true;
   deleteError.value = "";
   try {
+    if (bulkIds) {
+      if (!await chatStore.bulkRemoveConversationList(bulkIds)) {
+        deleteError.value = chatStore.errorMessage || "批量删除失败，请稍后重试。";
+        return;
+      }
+      if (serverSearchResults.value) {
+        const removed = new Set(bulkIds);
+        serverSearchResults.value = serverSearchResults.value.filter((item) => !removed.has(item.id));
+        serverSearchTotal.value = Math.max(0, serverSearchTotal.value - bulkIds.length);
+      }
+      deleteDialog.value?.close();
+      pendingBulkDelete.value = null;
+      resetConversationSelection();
+      return;
+    }
+    if (!conversation) return;
     if (!await chatStore.removeConversation(conversation.id)) {
       deleteError.value = chatStore.errorMessage || "删除失败，请稍后重试。";
       return;
@@ -1065,7 +1158,7 @@ async function confirmDelete() {
       </div>
       <button class="new-chat-button" type="button" @click="startNewConversation"><span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span><kbd>⌘ K</kbd></button>
       <div class="conversation-section">
-        <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ isServerSearchActive ? serverSearchTotal : chatStore.conversationTotal }}</span></div>
+        <div class="section-heading"><p class="section-label">{{ isSelectingConversations ? `已选择 ${selectedConversationIds.length} 个` : activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button v-if="!isSelectingConversations && chatStore.conversations.length" class="section-tool" type="button" title="批量管理会话" @click="enterConversationSelection"><ListChecks :size="14" /></button><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ isServerSearchActive ? serverSearchTotal : chatStore.conversationTotal }}</span></div>
         <div class="conversation-filters"><button type="button" :class="{ active: chatStore.conversationFilter === 'active' }" @click="chatStore.setConversationFilter('active')">最近</button><button type="button" :class="{ active: chatStore.conversationFilter === 'favorites' }" @click="chatStore.setConversationFilter('favorites')">收藏</button><button type="button" :class="{ active: chatStore.conversationFilter === 'archived' }" @click="chatStore.setConversationFilter('archived')">归档</button></div>
         <label v-if="chatStore.conversations.length" class="conversation-search">
           <LoaderCircle v-if="isSearchingConversations" class="spin" :size="15" /><Search v-else :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
@@ -1076,9 +1169,10 @@ async function confirmDelete() {
           <div v-else-if="!chatStore.conversations.length" class="no-conversations"><MessageSquarePlus :size="20" /><span>还没有历史对话</span><small>发送第一条消息开始探索</small></div>
           <p v-else-if="!filteredConversations.length" class="no-results">没有找到匹配的对话或消息</p>
           <TransitionGroup name="conversation-list">
-          <div v-for="conversation in filteredConversations" :key="conversation.id" class="conversation-item" :class="{ active: conversation.id === chatStore.activeConversationId }">
-            <button class="conversation-select" type="button" @dblclick="renameConversation(conversation)" @click="selectConversation(conversation.id)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small><small v-if="conversation.searchSnippet" class="conversation-snippet"><span v-for="(part, partIndex) in snippetParts(conversation.searchSnippet)" :key="partIndex" :class="{ match: part.match }">{{ part.text }}</span></small></button>
-            <div class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
+          <div v-for="conversation in filteredConversations" :key="conversation.id" class="conversation-item" :class="{ active: conversation.id === chatStore.activeConversationId, selecting: isSelectingConversations, selected: selectedConversationSet.has(conversation.id) }">
+            <label v-if="isSelectingConversations" class="conversation-checkbox" @click.stop><input type="checkbox" :checked="selectedConversationSet.has(conversation.id)" :aria-label="`选择 ${conversation.title}`" @change="toggleConversationSelection(conversation.id)" /><span aria-hidden="true"><Check :size="12" /></span></label>
+            <button class="conversation-select" type="button" @dblclick="!isSelectingConversations && renameConversation(conversation)" @click="handleConversationClick(conversation)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small><small v-if="conversation.searchSnippet" class="conversation-snippet"><span v-for="(part, partIndex) in snippetParts(conversation.searchSnippet)" :key="partIndex" :class="{ match: part.match }">{{ part.text }}</span></small></button>
+            <div v-if="!isSelectingConversations" class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
           </div>
           </TransitionGroup>
           <button v-if="canLoadMoreVisible" class="conversation-load-more" type="button" :disabled="isLoadingMoreVisible" @click="loadMoreVisibleConversations">
@@ -1086,6 +1180,20 @@ async function confirmDelete() {
             <ChevronDown v-else :size="15" />
             <span>{{ isLoadingMoreVisible ? '正在加载' : isServerSearchActive ? '加载更多搜索结果' : '加载更多会话' }}</span>
           </button>
+        </div>
+        <div v-if="isSelectingConversations" class="conversation-bulk" role="toolbar" aria-label="批量操作">
+          <div class="bulk-head">
+            <span>已选 {{ selectedConversationIds.length }} 个</span>
+            <LoaderCircle v-if="isBulkBusy" class="spin" :size="13" aria-hidden="true" />
+            <button type="button" :disabled="isBulkBusy || !filteredConversations.length" @click="toggleSelectAllVisible">{{ allVisibleSelected ? "取消全选" : "全选" }}</button>
+            <button type="button" :disabled="isBulkBusy" @click="cancelConversationSelection">完成</button>
+          </div>
+          <div class="bulk-actions">
+            <button type="button" :disabled="!selectedConversationIds.length || isBulkBusy" :title="bulkFavoriteLabel === '取消' ? '取消收藏所选会话' : '收藏所选会话'" @click="bulkFavoriteConversations"><Star :size="14" /><span>{{ bulkFavoriteLabel }}</span></button>
+            <button type="button" :disabled="!selectedConversationIds.length || isBulkBusy" :title="bulkArchiveLabel === '恢复' ? '移出归档所选会话' : '归档所选会话'" @click="bulkArchiveConversations"><Archive :size="14" /><span>{{ bulkArchiveLabel }}</span></button>
+            <label class="bulk-group" :class="{ disabled: !selectedConversationIds.length || isBulkBusy }" title="移动所选会话到分组"><FolderTree :size="14" /><span>移动</span><select v-model="bulkGroupId" :disabled="!selectedConversationIds.length || isBulkBusy" aria-label="移动到分组" @change="handleBulkGroupChange"><option value="">移动</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
+            <button type="button" class="danger" :disabled="!selectedConversationIds.length || isBulkBusy" title="删除所选会话" @click="requestBulkDelete"><Trash2 :size="14" /><span>删除</span></button>
+          </div>
         </div>
       </div>
       <div class="sidebar-bottom">
@@ -1284,6 +1392,6 @@ async function confirmDelete() {
     <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
     <KnowledgeLibrary :open="isKnowledgeOpen" :knowledge-bases="chatStore.knowledgeBases" :selected-id="chatStore.selectedKnowledgeBaseId" @close="isKnowledgeOpen = false" @select="handleKnowledgeSelect" @changed="handleKnowledgeChanged" />
 
-    <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>删除这个对话？</h3><p>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>
+    <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null; pendingBulkDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>{{ pendingBulkDelete ? `删除 ${pendingBulkDelete.length} 个对话？` : "删除这个对话？" }}</h3><p v-if="pendingBulkDelete">选中的 {{ pendingBulkDelete.length }} 个对话及其全部消息将被永久删除，此操作无法撤销。</p><p v-else>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>
   </main>
 </template>

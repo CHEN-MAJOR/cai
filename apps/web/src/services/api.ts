@@ -260,6 +260,17 @@ export async function updateConversation(
   const response = await apiFetch(`/api/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(updates) });
   return ((await response.json()) as { conversation: ConversationSummary }).conversation;
 }
+export async function bulkUpdateConversations(
+  ids: string[],
+  updates: { isFavorite?: boolean; isArchived?: boolean; groupId?: string | null }
+) {
+  const response = await apiFetch("/api/conversations/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...updates }) });
+  return (await response.json()) as { updated: number };
+}
+export async function bulkDeleteConversations(ids: string[]) {
+  const response = await apiFetch("/api/conversations/bulk", { method: "DELETE", body: JSON.stringify({ ids }) });
+  return (await response.json()) as { deleted: number };
+}
 
 export async function uploadAttachment(file: File, onProgress?: (percent: number) => void) {
   onProgress?.(10);

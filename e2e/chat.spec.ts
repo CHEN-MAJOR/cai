@@ -92,6 +92,49 @@ test("conversation filters query the server across favorite and archive views", 
   await expect(page.locator(".no-conversations")).toBeVisible();
 });
 
+test("bulk conversation management archives and deletes multiple conversations", async ({ page, request }) => {
+  for (const title of ["批量管理 A", "批量管理 B", "批量管理 C"]) {
+    const created = await request.post("http://127.0.0.1:4100/api/conversations", {
+      headers: { "x-user-id": guestId },
+      data: { title }
+    });
+    expect(created.ok()).toBeTruthy();
+  }
+
+  await page.goto("/");
+  await expect(page.locator(".conversation-item")).toHaveCount(3);
+
+  await page.locator('.section-heading [title="批量管理会话"]').click();
+  await expect(page.locator(".conversation-checkbox")).toHaveCount(3);
+  await page.locator(".bulk-head").getByRole("button", { name: "全选" }).click();
+  await expect(page.locator(".bulk-head")).toContainText("已选 3 个");
+
+  const archiveResponse = page.waitForResponse((response) =>
+    response.request().method() === "PATCH" && response.url().endsWith("/api/conversations/bulk")
+  );
+  await page.locator(".bulk-actions").getByRole("button", { name: "归档", exact: true }).click();
+  await archiveResponse;
+  await expect(page.locator(".conversation-item")).toHaveCount(0);
+
+  await page.locator(".conversation-filters").getByRole("button", { name: "归档" }).click();
+  await expect(page.locator(".conversation-item")).toHaveCount(3);
+
+  await page.locator('.section-heading [title="批量管理会话"]').click();
+  await page.locator(".bulk-head").getByRole("button", { name: "全选" }).click();
+  await page.locator(".bulk-actions").getByRole("button", { name: "删除", exact: true }).click();
+  const dialog = page.locator(".delete-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("删除 3 个对话");
+
+  const deleteResponse = page.waitForResponse((response) =>
+    response.request().method() === "DELETE" && response.url().endsWith("/api/conversations/bulk")
+  );
+  await dialog.getByRole("button", { name: "确认删除" }).click();
+  await deleteResponse;
+  await expect(page.locator(".conversation-item")).toHaveCount(0);
+  await expect(page.locator(".no-conversations")).toBeVisible();
+});
+
 test("conversation search matches message content and shows empty state", async ({ page }) => {
   await page.goto("/");
   const composer = page.getByLabel("消息内容");
