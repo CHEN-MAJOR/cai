@@ -17,7 +17,9 @@ import { buildToolDefinitions, executeTool, type ToolContext } from "../tools/to
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
 const conversationListQuery = z.object({
-  q: z.string().trim().max(200).optional()
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0)
 });
 const messagePageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -59,7 +61,9 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!query.success) return reply.code(400).send({ error: "搜索参数无效。" });
 
     const keyword = query.data.q?.trim();
-    const conversations = await prisma.conversation.findMany({
+    const limit = keyword ? 50 : query.data.limit;
+    const offset = keyword ? 0 : query.data.offset;
+    const rows = await prisma.conversation.findMany({
       where: {
         userId: user.id,
         ...(keyword
@@ -72,9 +76,17 @@ export async function chatRoutes(app: FastifyInstance) {
           : {})
       },
       orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
-      take: keyword ? 50 : 100
+      skip: offset,
+      take: limit + 1
     });
-    return { conversations: conversations.map(mapConversation), searched: Boolean(keyword) };
+    const hasMore = rows.length > limit;
+    const conversations = rows.slice(0, limit);
+    return {
+      conversations: conversations.map(mapConversation),
+      hasMore,
+      nextOffset: hasMore ? offset + limit : null,
+      searched: Boolean(keyword)
+    };
   });
 
   app.post("/conversations", async (request, reply) => {

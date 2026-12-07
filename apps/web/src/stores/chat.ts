@@ -1,7 +1,7 @@
 import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversations, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
+import { deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
 import { createBrowserId } from "../utils/id";
 import { buildActivePath, parentKey } from "../utils/messagePath";
 
@@ -12,6 +12,7 @@ const maxTokensStorageKey = "cai-max-tokens";
 const webSearchStorageKey = "cai-web-search";
 const agentStorageKey = "cai-agent";
 const MESSAGE_PAGE_SIZE = 50;
+const CONVERSATION_PAGE_SIZE = 50;
 type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
 
 export const useChatStore = defineStore("chat", () => {
@@ -20,6 +21,9 @@ export const useChatStore = defineStore("chat", () => {
   const activeConversationId = ref<string | null>(null);
   const branchSelections = ref<Record<string, string>>({});
   const isLoadingConversations = ref(false);
+  const isLoadingMoreConversations = ref(false);
+  const hasMoreConversations = ref(false);
+  const nextConversationOffset = ref<number | null>(null);
   const isLoadingMessages = ref(false);
   const isLoadingOlderMessages = ref(false);
   const hasMoreMessages = ref(false);
@@ -55,7 +59,10 @@ export const useChatStore = defineStore("chat", () => {
     isLoadingConversations.value = true;
     clearError();
     try {
-      conversations.value = await fetchConversations();
+      const page = await fetchConversationPage(0, CONVERSATION_PAGE_SIZE);
+      conversations.value = page.conversations;
+      hasMoreConversations.value = page.hasMore;
+      nextConversationOffset.value = page.nextOffset;
       isServiceAvailable.value = true;
       if (!activeConversationId.value && conversations.value[0]) await selectConversation(conversations.value[0].id);
       else {
@@ -64,6 +71,21 @@ export const useChatStore = defineStore("chat", () => {
       }
     } catch (error) { isServiceAvailable.value = false; showError(error); }
     finally { isLoadingConversations.value = false; }
+  }
+
+  async function loadMoreConversations() {
+    const offset = nextConversationOffset.value;
+    if (offset === null || isLoadingMoreConversations.value || isLoadingConversations.value) return;
+    isLoadingMoreConversations.value = true;
+    clearError();
+    try {
+      const page = await fetchConversationPage(offset, CONVERSATION_PAGE_SIZE);
+      const knownIds = new Set(conversations.value.map((item) => item.id));
+      conversations.value = [...conversations.value, ...page.conversations.filter((item) => !knownIds.has(item.id))];
+      hasMoreConversations.value = page.hasMore;
+      nextConversationOffset.value = page.nextOffset;
+    } catch (error) { showError(error); }
+    finally { isLoadingMoreConversations.value = false; }
   }
 
   async function loadAiModels() {
@@ -426,9 +448,9 @@ export const useChatStore = defineStore("chat", () => {
 
   return {
     activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
-    errorMessage, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
+    errorMessage, hasMoreConversations, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMoreConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
     startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };
 });

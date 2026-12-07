@@ -132,9 +132,14 @@ async function apiFetch(path: string, init: RequestInit = {}, retryCsrf = true) 
   return response;
 }
 
-export async function fetchConversations() {
-  const response = await apiFetch("/api/conversations");
-  return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
+export async function fetchConversationPage(offset = 0, limit = 50) {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  const response = await apiFetch(`/api/conversations?${params.toString()}`);
+  return (await response.json()) as {
+    conversations: ConversationSummary[];
+    hasMore: boolean;
+    nextOffset: number | null;
+  };
 }
 export async function searchConversations(query: string) {
   const params = new URLSearchParams({ q: query });

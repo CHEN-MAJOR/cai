@@ -965,6 +965,11 @@ async function confirmDelete() {
             <div class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
           </div>
           </TransitionGroup>
+          <button v-if="serverSearchResults === null && chatStore.hasMoreConversations" class="conversation-load-more" type="button" :disabled="chatStore.isLoadingMoreConversations" @click="chatStore.loadMoreConversations()">
+            <LoaderCircle v-if="chatStore.isLoadingMoreConversations" class="spin" :size="15" />
+            <ChevronDown v-else :size="15" />
+            <span>{{ chatStore.isLoadingMoreConversations ? '正在加载' : '加载更多会话' }}</span>
+          </button>
         </div>
       </div>
       <div class="sidebar-bottom">
