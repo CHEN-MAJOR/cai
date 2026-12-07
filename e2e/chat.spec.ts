@@ -184,6 +184,43 @@ test("command palette searches all conversations on the server", async ({ page }
   await expect(palette).toBeHidden();
 });
 
+test("conversation share link is read-only and revocable", async ({ page, browser }) => {
+  await page.goto("/");
+  const composer = page.getByLabel("消息内容");
+  await composer.fill("E2E 分享测试消息");
+  await composer.press("Enter");
+  await expect(page.locator(".message-row.assistant")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible();
+
+  await page.locator('button[title="分享对话"]').click();
+  const dialog = page.locator(".share-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("当前未分享");
+
+  await dialog.getByRole("button", { name: "创建分享链接" }).click();
+  const linkInput = dialog.getByRole("textbox", { name: "分享链接" });
+  await expect(linkInput).toBeVisible();
+  const shareUrl = await linkInput.inputValue();
+  expect(shareUrl).toContain("/share/");
+  await expect(dialog.locator(".share-notice")).toContainText("分享链接已创建");
+
+  const anonymous = await browser.newContext();
+  const shared = await anonymous.newPage();
+  await shared.goto(shareUrl);
+  await expect(shared.locator(".shared-article h1")).toContainText("E2E 分享测试消息");
+  await expect(shared.locator(".shared-badge")).toContainText("只读分享");
+  await expect(shared.getByText(/mock 模型返回的流式内容/)).toBeVisible();
+
+  await dialog.getByRole("button", { name: "关闭分享", exact: true }).click();
+  await expect(dialog.locator(".share-confirm")).toContainText("确认关闭分享");
+  await dialog.getByRole("button", { name: "确认关闭" }).click();
+  await expect(dialog.locator(".share-notice")).toContainText("分享已关闭");
+
+  await shared.reload();
+  await expect(shared.getByText("无法打开分享")).toBeVisible();
+  await anonymous.close();
+});
+
 test("oauth login buttons use official provider icons", async ({ page }) => {
   await page.goto("/");
   await page.locator(".profile-card").click();

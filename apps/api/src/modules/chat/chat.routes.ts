@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation, ToolCallTrace, WebCitation } from "@cai/shared";
 import type { Attachment, Conversation, Message, MessageRole, Prisma } from "@prisma/client";
+import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { allowedOrigins, env } from "../../config/env.js";
@@ -52,6 +53,12 @@ const bulkUpdateConversationsSchema = bulkConversationIdsSchema.extend({
   (value) => value.isFavorite !== undefined || value.isArchived !== undefined || value.groupId !== undefined,
   { message: "没有需要更新的字段。" }
 );
+const shareCreateSchema = z.object({
+  expiresInDays: z.number().int().min(1).max(365).nullable().optional()
+});
+const shareTokenParams = z.object({
+  token: z.string().min(20).max(200)
+});
 const chatStreamRequestSchema = z.object({
   conversationId: z.string().min(1).max(191).optional(),
   message: z.string().trim().min(1).max(50_000),
@@ -175,6 +182,145 @@ export async function chatRoutes(app: FastifyInstance) {
       where: { id: { in: parsed.data.ids }, userId: user.id }
     });
     return { deleted: deleted.count };
+  });
+
+  app.get("/conversations/:id/share", async (request, reply) => {
+    const user = await resolveUser(request);
+    const parsed = idParams.safeParse(request.params);
+    if (!parsed.success) return reply.code(400).send({ error: "会话参数无效。" });
+    const conversation = await prisma.conversation.findFirst({
+      where: { id: parsed.data.id, userId: user.id },
+      select: { id: true }
+    });
+    if (!conversation) return reply.code(404).send({ error: "会话不存在。" });
+    const share = await prisma.conversationShare.findFirst({
+      where: {
+        conversationId: conversation.id,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true, expiresAt: true }
+    });
+    return {
+      share: share
+        ? { active: true, createdAt: share.createdAt.toISOString(), expiresAt: share.expiresAt?.toISOString() ?? null }
+        : { active: false, createdAt: null, expiresAt: null }
+    };
+  });
+
+  app.post("/conversations/:id/share", async (request, reply) => {
+    const user = await resolveUser(request);
+    const parsed = idParams.safeParse(request.params);
+    if (!parsed.success) return reply.code(400).send({ error: "会话参数无效。" });
+    const body = shareCreateSchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: body.error.flatten() });
+    const conversation = await prisma.conversation.findFirst({
+      where: { id: parsed.data.id, userId: user.id },
+      select: { id: true }
+    });
+    if (!conversation) return reply.code(404).send({ error: "会话不存在。" });
+
+    const days = body.data.expiresInDays === undefined ? 7 : body.data.expiresInDays;
+    const expiresAt = days === null ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1_000);
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = hashShareToken(token);
+    const share = await prisma.$transaction(async (tx) => {
+      await tx.conversationShare.updateMany({
+        where: { conversationId: conversation.id, revokedAt: null },
+        data: { revokedAt: new Date() }
+      });
+      return tx.conversationShare.create({
+        data: { conversationId: conversation.id, tokenHash, expiresAt },
+        select: { createdAt: true, expiresAt: true }
+      });
+    });
+    return reply.code(201).send({
+      share: {
+        token,
+        url: `${env.APP_PUBLIC_URL.replace(/\/+$/, "")}/share/${token}`,
+        createdAt: share.createdAt.toISOString(),
+        expiresAt: share.expiresAt?.toISOString() ?? null
+      }
+    });
+  });
+
+  app.delete("/conversations/:id/share", async (request, reply) => {
+    const user = await resolveUser(request);
+    const parsed = idParams.safeParse(request.params);
+    if (!parsed.success) return reply.code(400).send({ error: "会话参数无效。" });
+    const conversation = await prisma.conversation.findFirst({
+      where: { id: parsed.data.id, userId: user.id },
+      select: { id: true }
+    });
+    if (!conversation) return reply.code(404).send({ error: "会话不存在。" });
+    await prisma.conversationShare.updateMany({
+      where: { conversationId: conversation.id, revokedAt: null },
+      data: { revokedAt: new Date() }
+    });
+    return reply.code(204).send();
+  });
+
+  app.get("/public/shares/:token", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const parsed = shareTokenParams.safeParse(request.params);
+    if (!parsed.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+    const share = await prisma.conversationShare.findFirst({
+      where: {
+        tokenHash: hashShareToken(parsed.data.token),
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+      },
+      select: {
+        createdAt: true,
+        expiresAt: true,
+        conversation: {
+          select: {
+            title: true,
+            createdAt: true,
+            updatedAt: true,
+            messages: {
+              orderBy: { createdAt: "asc" },
+              select: {
+                id: true,
+                parentMessageId: true,
+                variantIndex: true,
+                createdAt: true,
+                role: true,
+                content: true,
+                citations: true,
+                webCitations: true,
+                attachments: { select: { name: true, mimeType: true, size: true } }
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+    reply.header("cache-control", "no-store");
+    const messages = buildSharedMessagePath(share.conversation.messages)
+      .filter((message) => message.role !== "ASSISTANT" || message.content.trim())
+      .map((message) => ({
+        role: mapRole(message.role),
+        content: message.content,
+        createdAt: message.createdAt.toISOString(),
+        citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
+        webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
+        attachments: message.attachments.map((file) => ({ name: file.name, mimeType: file.mimeType, size: file.size }))
+      }));
+    return {
+      share: {
+        title: share.conversation.title,
+        createdAt: share.createdAt.toISOString(),
+        expiresAt: share.expiresAt?.toISOString() ?? null
+      },
+      conversation: {
+        title: share.conversation.title,
+        createdAt: share.conversation.createdAt.toISOString(),
+        updatedAt: share.conversation.updatedAt.toISOString()
+      },
+      messages
+    };
   });
 
   app.post("/conversations", async (request, reply) => {
@@ -744,6 +890,46 @@ function buildSearchSnippet(content: string | undefined, keyword: string) {
   const start = Math.max(0, index - 36);
   const end = Math.min(text.length, index + keyword.length + 56);
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
+}
+function hashShareToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+function buildSharedMessagePath<T extends { id: string; parentMessageId: string | null; variantIndex: number; createdAt: Date }>(messages: T[]): T[] {
+  if (!messages.length) return [];
+  if (!messages.some((message) => message.parentMessageId)) return messages;
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  const children = new Map<string, T[]>();
+  for (const message of messages) {
+    const key = message.parentMessageId ?? "__root__";
+    const group = children.get(key) ?? [];
+    group.push(message);
+    children.set(key, group);
+  }
+  for (const group of children.values()) {
+    group.sort((left, right) => left.variantIndex - right.variantIndex || left.createdAt.getTime() - right.createdAt.getTime());
+  }
+  const roots = messages.filter((message) => !message.parentMessageId || !byId.has(message.parentMessageId));
+  if (!roots.length) return messages;
+  const buildPath = (root: T) => {
+    const path: T[] = [];
+    const seen = new Set<string>();
+    let current: T | undefined = root;
+    while (current) {
+      if (seen.has(current.id)) break;
+      seen.add(current.id);
+      path.push(current);
+      const options = children.get(current.id);
+      current = options?.at(-1);
+    }
+    return path;
+  };
+  return roots
+    .map(buildPath)
+    .reduce((best, path) => {
+      if (!best.length) return path;
+      if (!path.length) return best;
+      return path[path.length - 1]!.createdAt.getTime() >= best[best.length - 1]!.createdAt.getTime() ? path : best;
+    }, [] as T[]);
 }
 type MessageWithAttachments = Message & { attachments: Attachment[] };
 function mapConversation(conversation: Conversation): ConversationSummary {

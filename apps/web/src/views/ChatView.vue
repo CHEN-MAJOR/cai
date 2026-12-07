@@ -3,7 +3,7 @@ import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMess
 import {
   Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, History, Library, ListChecks, LoaderCircle, Menu,
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
-  Settings2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
+  Settings2, Share2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
@@ -13,6 +13,7 @@ import AccountDialog from "../components/AccountDialog.vue";
 import CommandPalette from "../components/CommandPalette.vue";
 import KnowledgeLibrary from "../components/KnowledgeLibrary.vue";
 import SciFiParticleField from "../components/SciFiParticleField.vue";
+import ShareDialog from "../components/ShareDialog.vue";
 import UsageDialog from "../components/UsageDialog.vue";
 import { useModalFocus } from "../composables/useModalFocus";
 import {
@@ -125,6 +126,7 @@ const isWorkspaceOpen = ref(false);
 const isAccountOpen = ref(false);
 const isUsageOpen = ref(false);
 const isKnowledgeOpen = ref(false);
+const isShareOpen = ref(false);
 const isCommandPaletteOpen = ref(false);
 const currentUser = ref<AuthUser | null>(null);
 const pendingResetToken = ref<string | null>(null);
@@ -1267,6 +1269,7 @@ async function confirmDelete() {
         <span class="status-pill" :class="{ streaming: chatStore.isStreaming, offline: chatStore.isServiceAvailable === false }"><LoaderCircle v-if="chatStore.isStreaming" class="spin" :size="14" /><span v-else class="status-dot" />{{ chatStore.isStreaming ? "正在思考" : chatStore.isServiceAvailable === false ? "离线" : "在线" }}</span>
         <button class="header-settings icon-button" type="button" title="用量统计" @click="isUsageOpen = true"><ChartColumn :size="19" /></button>
         <button class="header-settings icon-button" type="button" title="工作区资料库" @click="openWorkspace('prompts')"><Library :size="19" /></button>
+        <button v-if="chatStore.activeConversationId && chatStore.messages.length" class="header-settings share-button icon-button" type="button" title="分享对话" aria-label="分享对话" @click="isShareOpen = true"><Share2 :size="19" /></button>
         <button v-if="chatStore.messages.length" class="header-settings icon-button" type="button" title="导出 Markdown" :disabled="isExportingConversation || chatStore.isStreaming" @click="exportConversation"><LoaderCircle v-if="isExportingConversation" class="spin" :size="19" /><Download v-else :size="19" /></button>
         <button ref="settingsTrigger" class="header-settings personalize-button icon-button" type="button" title="个性化设置" aria-label="打开个性化设置" @click="isSettingsOpen = true"><Settings2 :size="19" /></button>
       </header>
@@ -1390,6 +1393,7 @@ async function confirmDelete() {
     <CommandPalette :open="isCommandPaletteOpen" :conversations="chatStore.conversations" :prompts="cloudPrompts" :current-theme="theme" @close="isCommandPaletteOpen = false" @new-chat="startFromCommand" @select-conversation="selectConversationFromCommand" @use-prompt="usePromptFromCommand" @open-workspace="isCommandPaletteOpen = false; openWorkspace('prompts')" @open-settings="isCommandPaletteOpen = false; isSettingsOpen = true" @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')" />
     <AccountDialog :open="isAccountOpen" :user="currentUser" :reset-token="pendingResetToken" @close="isAccountOpen = false" @reset-consumed="pendingResetToken = null" @changed="handleAccountChanged" />
     <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
+    <ShareDialog :open="isShareOpen" :conversation-id="chatStore.activeConversationId" :title="chatStore.activeConversation?.title" @close="isShareOpen = false" />
     <KnowledgeLibrary :open="isKnowledgeOpen" :knowledge-bases="chatStore.knowledgeBases" :selected-id="chatStore.selectedKnowledgeBaseId" @close="isKnowledgeOpen = false" @select="handleKnowledgeSelect" @changed="handleKnowledgeChanged" />
 
     <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null; pendingBulkDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>{{ pendingBulkDelete ? `删除 ${pendingBulkDelete.length} 个对话？` : "删除这个对话？" }}</h3><p v-if="pendingBulkDelete">选中的 {{ pendingBulkDelete.length }} 个对话及其全部消息将被永久删除，此操作无法撤销。</p><p v-else>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>

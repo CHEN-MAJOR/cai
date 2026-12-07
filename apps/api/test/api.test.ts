@@ -421,6 +421,133 @@ test("bulk conversation updates and deletion are user scoped", async () => {
   }
 });
 
+test("conversation share links are read-only, revocable and user scoped", async () => {
+  const userId = `test-share-${Date.now()}`;
+  const otherUserId = `test-share-other-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+
+  try {
+    await prisma.user.create({ data: { id: userId, name: "分享测试" } });
+    await prisma.user.create({ data: { id: otherUserId, name: "其他用户" } });
+    const conversation = await prisma.conversation.create({ data: { userId, title: "分享测试会话" } });
+    const root = await prisma.message.create({
+      data: { conversationId: conversation.id, role: "USER", content: "分享问题" }
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        role: "ASSISTANT",
+        content: "旧分支回答",
+        parentMessageId: root.id,
+        variantIndex: 0,
+        createdAt: new Date(Date.now() + 1_000)
+      }
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        role: "ASSISTANT",
+        content: "最新分支回答",
+        parentMessageId: root.id,
+        variantIndex: 1,
+        createdAt: new Date(Date.now() + 2_000)
+      }
+    });
+
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers,
+      payload: { expiresInDays: 7 }
+    });
+    assert.equal(created.statusCode, 201);
+    const token = created.json().share.token as string;
+    assert.ok(token.length >= 32);
+    assert.ok((created.json().share.url as string).includes(`/share/${token}`));
+
+    const status = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers
+    });
+    assert.equal(status.statusCode, 200);
+    assert.equal(status.json().share.active, true);
+
+    const publicView = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${token}`
+    });
+    assert.equal(publicView.statusCode, 200);
+    assert.equal(publicView.headers["cache-control"], "no-store");
+    assert.equal(publicView.json().share.title, "分享测试会话");
+    assert.deepEqual(
+      publicView.json().messages.map((message: { content: string }) => message.content),
+      ["分享问题", "最新分支回答"]
+    );
+    assert.equal(publicView.json().messages[0].role, "user");
+    assert.equal(publicView.json().messages[1].role, "assistant");
+    assert.equal("userId" in publicView.json().conversation, false);
+
+    const otherUser = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers: { "x-user-id": otherUserId }
+    });
+    assert.equal(otherUser.statusCode, 404);
+
+    const revoked = await app.inject({
+      method: "DELETE",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers
+    });
+    assert.equal(revoked.statusCode, 204);
+    const afterRevoke = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${token}`
+    });
+    assert.equal(afterRevoke.statusCode, 404);
+
+    const statusAfterRevoke = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers
+    });
+    assert.equal(statusAfterRevoke.json().share.active, false);
+
+    const recreated = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversation.id}/share`,
+      headers,
+      payload: { expiresInDays: 1 }
+    });
+    assert.equal(recreated.statusCode, 201);
+    const expiredToken = recreated.json().share.token as string;
+    const oldAfterRegenerate = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${token}`
+    });
+    assert.equal(oldAfterRegenerate.statusCode, 404);
+    await prisma.conversationShare.updateMany({
+      where: { conversationId: conversation.id, revokedAt: null },
+      data: { expiresAt: new Date(Date.now() - 1_000) }
+    });
+    const expired = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${expiredToken}`
+    });
+    assert.equal(expired.statusCode, 404);
+
+    const missing = await app.inject({
+      method: "GET",
+      url: "/api/public/shares/not-a-valid-share-token-value"
+    });
+    assert.equal(missing.statusCode, 404);
+  } finally {
+    await prisma.conversation.deleteMany({ where: { userId: { in: [userId, otherUserId] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } });
+  }
+});
+
 test("conversation search paginates and respects filters", async () => {
   const userId = `test-conversation-search-${Date.now()}`;
   const headers = { "x-user-id": userId };

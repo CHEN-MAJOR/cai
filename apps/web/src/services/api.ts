@@ -1,7 +1,7 @@
 import type {
-  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatMessagePage, ChatStreamEvent, ChatStreamRequest,
+  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatMessagePage, ChatRole, ChatStreamEvent, ChatStreamRequest,
   ConversationGroup, ConversationSummary, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeCitation,
-  KnowledgeDocumentSummary, PromptTemplate, UsageSummary, WebSearchStatus
+  KnowledgeDocumentSummary, PromptTemplate, UsageSummary, WebCitation, WebSearchStatus
 } from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
@@ -270,6 +270,49 @@ export async function bulkUpdateConversations(
 export async function bulkDeleteConversations(ids: string[]) {
   const response = await apiFetch("/api/conversations/bulk", { method: "DELETE", body: JSON.stringify({ ids }) });
   return (await response.json()) as { deleted: number };
+}
+
+export type ConversationShareStatus = {
+  active: boolean;
+  createdAt: string | null;
+  expiresAt: string | null;
+};
+export type ConversationShareLink = {
+  token: string;
+  url: string;
+  createdAt: string;
+  expiresAt: string | null;
+};
+export type SharedConversationPayload = {
+  share: { title: string; createdAt: string; expiresAt: string | null };
+  conversation: { title: string; createdAt: string; updatedAt: string };
+  messages: Array<{
+    role: ChatRole;
+    content: string;
+    createdAt: string;
+    citations: KnowledgeCitation[];
+    webCitations: WebCitation[];
+    attachments: Array<{ name: string; mimeType: string; size: number }>;
+  }>;
+};
+export async function fetchConversationShareStatus(conversationId: string) {
+  const response = await apiFetch(`/api/conversations/${conversationId}/share`);
+  return ((await response.json()) as { share: ConversationShareStatus }).share;
+}
+export async function createConversationShare(conversationId: string, expiresInDays: number | null) {
+  const response = await apiFetch(`/api/conversations/${conversationId}/share`, {
+    method: "POST",
+    body: JSON.stringify({ expiresInDays })
+  });
+  return ((await response.json()) as { share: ConversationShareLink }).share;
+}
+export async function revokeConversationShare(conversationId: string) {
+  await apiFetch(`/api/conversations/${conversationId}/share`, { method: "DELETE" });
+}
+export async function fetchSharedConversation(token: string) {
+  const response = await fetch(`${API_BASE_URL}/api/public/shares/${encodeURIComponent(token)}`);
+  await ensureOk(response);
+  return (await response.json()) as SharedConversationPayload;
 }
 
 export async function uploadAttachment(file: File, onProgress?: (percent: number) => void) {
