@@ -174,6 +174,25 @@ test("conversation CRUD and invalid model validation", async () => {
       )
     );
 
+    await prisma.message.create({
+      data: {
+        conversationId,
+        role: "USER",
+        content: "这里包含独特检索词 pinecone-alpha"
+      }
+    });
+    const messageSearch = await app.inject({
+      method: "GET",
+      url: "/api/conversations?q=pinecone-alpha",
+      headers
+    });
+    assert.equal(messageSearch.statusCode, 200);
+    assert.ok(
+      (messageSearch.json().conversations as Array<{ id: string }>).some(
+        (item) => item.id === conversationId
+      )
+    );
+
     const invalidModel = await app.inject({
       method: "PATCH",
       url: `/api/conversations/${conversationId}`,
@@ -566,6 +585,46 @@ test("password change rotates sessions and revokes other devices", async () => {
       headers: { cookie: `cai_session=${rotatedSession}` }
     });
     assert.equal(afterSignOut.statusCode, 401);
+  } finally {
+    await prisma.authAuditLog.deleteMany({ where: { email } });
+    await prisma.user.deleteMany({ where: { email } });
+  }
+});
+
+test("oauth-only account can set a local password", async () => {
+  const email = `cai-set-password-${Date.now()}@example.com`;
+  const password = "Cai-Set-Pass-2026";
+
+  try {
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, password: "Cai-Initial-Pass-2026" }
+    });
+    assert.equal(registered.statusCode, 201);
+    const userId = registered.json().user.id as string;
+    const session = cookieValue(registered, "cai_session");
+    const csrf = await csrfPair();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: null }
+    });
+
+    const changed = await app.inject({
+      method: "PATCH",
+      url: "/api/auth/password",
+      headers: authHeaders(session, csrf),
+      payload: { newPassword: password }
+    });
+    assert.equal(changed.statusCode, 200);
+    assert.equal(changed.json().user.hasPassword, true);
+
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password }
+    });
+    assert.equal(login.statusCode, 200);
   } finally {
     await prisma.authAuditLog.deleteMany({ where: { email } });
     await prisma.user.deleteMany({ where: { email } });

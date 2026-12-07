@@ -121,10 +121,10 @@ const canResetPassword = computed(
 );
 const canChangePassword = computed(
   () =>
-    currentPassword.value.length >= 1 &&
+    (!props.user?.hasPassword || currentPassword.value.length >= 1) &&
     newPassword.value.length >= 10 &&
     newPassword.value === confirmNewPassword.value &&
-    currentPassword.value !== newPassword.value &&
+    (!props.user?.hasPassword || currentPassword.value !== newPassword.value) &&
     !busy.value
 );
 const githubAccount = computed(
@@ -309,7 +309,7 @@ async function submitPasswordChange() {
   notice.value = "";
   try {
     const user = await changePassword({
-      currentPassword: currentPassword.value,
+      currentPassword: currentPassword.value || undefined,
       newPassword: newPassword.value
     });
     emit("changed", user);
@@ -617,7 +617,7 @@ function auditLabel(event: string) {
 
           <div class="account-actions">
             <button type="button" class="account-action" @click="toggleChangePassword">
-              <KeyRound :size="15" />{{ isChangingPassword ? "取消修改" : "修改密码" }}
+              <KeyRound :size="15" />{{ isChangingPassword ? "取消" : user.hasPassword ? "修改密码" : "设置密码" }}
             </button>
             <button type="button" class="account-action danger" :disabled="busy" @click="signOutAll">
               <MonitorSmartphone :size="15" />退出所有设备
@@ -625,7 +625,10 @@ function auditLabel(event: string) {
           </div>
 
           <form v-if="isChangingPassword" class="account-change-form" @submit.prevent="submitPasswordChange">
-            <label>
+            <p v-if="!user.hasPassword" class="account-recovery-note">
+              当前账号通过第三方登录创建。设置本地密码后，也可以使用邮箱密码登录。
+            </p>
+            <label v-if="user.hasPassword">
               当前密码
               <span class="account-password-field">
                 <input v-model="currentPassword" :type="showCurrentPassword ? 'text' : 'password'" autocomplete="current-password" maxlength="128" required />

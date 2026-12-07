@@ -54,7 +54,7 @@ const loginSchema = z.object({
   rememberMe: z.boolean().optional()
 });
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1).max(128),
+  currentPassword: z.string().min(1).max(128).optional(),
   newPassword: passwordSchema
 });
 const forgotPasswordSchema = z.object({ email: emailSchema });
@@ -514,21 +514,23 @@ export async function authRoutes(app: FastifyInstance) {
       const passwordError = checkPassword(body.data.newPassword, session.user.email);
       if (passwordError) return reply.code(400).send({ error: passwordError });
 
-      if (
-        !session.user.passwordHash ||
-        !(await verifyPassword(body.data.currentPassword, session.user.passwordHash))
-      ) {
-        await recordAuthEvent(request, {
-          event: "password_change",
-          success: false,
-          userId: session.user.id,
-          email: session.user.email,
-          metadata: { reason: "wrong_current_password" }
-        });
-        return reply.code(401).send({ error: "当前密码不正确。" });
-      }
-      if (body.data.currentPassword === body.data.newPassword) {
-        return reply.code(400).send({ error: "新密码不能与当前密码相同。" });
+      if (session.user.passwordHash) {
+        if (
+          !body.data.currentPassword ||
+          !(await verifyPassword(body.data.currentPassword, session.user.passwordHash))
+        ) {
+          await recordAuthEvent(request, {
+            event: "password_change",
+            success: false,
+            userId: session.user.id,
+            email: session.user.email,
+            metadata: { reason: "wrong_current_password" }
+          });
+          return reply.code(401).send({ error: "当前密码不正确。" });
+        }
+        if (body.data.currentPassword === body.data.newPassword) {
+          return reply.code(400).send({ error: "新密码不能与当前密码相同。" });
+        }
       }
 
       const passwordHash = await hashPassword(body.data.newPassword);

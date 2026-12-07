@@ -136,6 +136,11 @@ export async function fetchConversations() {
   const response = await apiFetch("/api/conversations");
   return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
 }
+export async function searchConversations(query: string) {
+  const params = new URLSearchParams({ q: query });
+  const response = await apiFetch(`/api/conversations?${params.toString()}`);
+  return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
+}
 export async function fetchAiModels() {
   const response = await apiFetch("/api/ai/models");
   return (await response.json()) as AiModelCatalog;
@@ -297,7 +302,7 @@ export async function fetchCurrentUser() {
     throw error;
   }
 }
-export async function changePassword(input: { currentPassword: string; newPassword: string }) {
+export async function changePassword(input: { currentPassword?: string; newPassword: string }) {
   const response = await apiFetch("/api/auth/password", {
     method: "PATCH",
     body: JSON.stringify(input)

@@ -28,7 +28,7 @@ import {
 } from "../utils/visualPresets";
 import {
   createGroup, createPrompt, deleteAttachment, deleteGroup, deletePrompt, fetchGroups, fetchPrompts,
-  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, verifyEmail, testAiConnection, type AuthUser
+  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, verifyEmail, searchConversations, testAiConnection, type AuthUser
 } from "../services/api";
 
 const themeOptions = ["light", "dark", "system"] as const;
@@ -98,6 +98,10 @@ function readStoredBoolean(key: string, fallback: boolean): boolean {
 const chatStore = useChatStore();
 const draft = ref("");
 const searchQuery = ref("");
+const serverSearchResults = ref<ConversationSummary[] | null>(null);
+const isSearchingConversations = ref(false);
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let searchRequestId = 0;
 const conversationFilter = ref<"active" | "favorites" | "archived">("active");
 const messageList = ref<HTMLElement | null>(null);
 const composerInput = ref<HTMLTextAreaElement | null>(null);
@@ -170,8 +174,9 @@ const suggestions = [
 
 const filteredConversations = computed(() => {
   const query = searchQuery.value.trim().toLocaleLowerCase();
-  return chatStore.conversations.filter((item) => {
-    const matchesSearch = !query || item.title.toLocaleLowerCase().includes(query);
+  const source = serverSearchResults.value ?? chatStore.conversations;
+  return source.filter((item) => {
+    const matchesSearch = serverSearchResults.value ? true : (!query || item.title.toLocaleLowerCase().includes(query));
     const matchesFilter = conversationFilter.value === "favorites" ? item.isFavorite && !item.isArchived : conversationFilter.value === "archived" ? item.isArchived : !item.isArchived;
     const matchesGroup = !activeGroupId.value || item.groupId === activeGroupId.value;
     return matchesSearch && matchesFilter && matchesGroup;
@@ -180,6 +185,31 @@ const filteredConversations = computed(() => {
 const visibleMessages = computed(() => chatStore.messages.filter((message, index) =>
   Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
 ));
+
+watch(searchQuery, (value) => {
+  if (searchTimer) clearTimeout(searchTimer);
+  const keyword = value.trim();
+
+  if (keyword.length < 2) {
+    searchRequestId += 1;
+    serverSearchResults.value = null;
+    isSearchingConversations.value = false;
+    return;
+  }
+
+  const requestId = ++searchRequestId;
+  searchTimer = setTimeout(async () => {
+    isSearchingConversations.value = true;
+    try {
+      const results = await searchConversations(keyword);
+      if (requestId === searchRequestId) serverSearchResults.value = results;
+    } catch {
+      if (requestId === searchRequestId) serverSearchResults.value = null;
+    } finally {
+      if (requestId === searchRequestId) isSearchingConversations.value = false;
+    }
+  }, 350);
+});
 const draftCount = computed(() => draft.value.length);
 const workspaceGroups = computed(() => groups.value.map((group) => ({
   ...group,
@@ -306,6 +336,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("storage", handlePreferenceStorageChange);
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.removeEventListener("change", applyPreferences);
+  if (searchTimer) clearTimeout(searchTimer);
   if (copyTimer) clearTimeout(copyTimer);
   if (presetStatusTimer) clearTimeout(presetStatusTimer);
 });
@@ -889,6 +920,9 @@ async function confirmDelete() {
       deleteError.value = chatStore.errorMessage || "删除失败，请稍后重试。";
       return;
     }
+    if (serverSearchResults.value) {
+      serverSearchResults.value = serverSearchResults.value.filter((item) => item.id !== conversation.id);
+    }
     deleteDialog.value?.close();
     pendingDelete.value = null;
   } finally { isDeleting.value = false; }
@@ -918,13 +952,13 @@ async function confirmDelete() {
         <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ filteredConversations.length }}</span></div>
         <div class="conversation-filters"><button type="button" :class="{ active: conversationFilter === 'active' }" @click="conversationFilter = 'active'">最近</button><button type="button" :class="{ active: conversationFilter === 'favorites' }" @click="conversationFilter = 'favorites'">收藏</button><button type="button" :class="{ active: conversationFilter === 'archived' }" @click="conversationFilter = 'archived'">归档</button></div>
         <label v-if="chatStore.conversations.length" class="conversation-search">
-          <Search :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话…" aria-label="搜索对话" />
+          <Search :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
           <button v-if="searchQuery" type="button" aria-label="清除搜索" @click="searchQuery = ''"><X :size="14" /></button>
         </label>
         <div class="conversation-list">
           <div v-if="chatStore.isLoadingConversations" class="sidebar-loading"><LoaderCircle class="spin" :size="18" /> 正在加载</div>
           <div v-else-if="!chatStore.conversations.length" class="no-conversations"><MessageSquarePlus :size="20" /><span>还没有历史对话</span><small>发送第一条消息开始探索</small></div>
-          <p v-else-if="!filteredConversations.length" class="no-results">没有找到匹配的对话</p>
+          <p v-else-if="!filteredConversations.length" class="no-results">没有找到匹配的对话或消息</p>
           <TransitionGroup name="conversation-list">
           <div v-for="conversation in filteredConversations" :key="conversation.id" class="conversation-item" :class="{ active: conversation.id === chatStore.activeConversationId }">
             <button class="conversation-select" type="button" @dblclick="renameConversation(conversation)" @click="selectConversation(conversation.id)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small></button>
