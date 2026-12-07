@@ -193,6 +193,24 @@ const visibleMessages = computed(() => chatStore.messages.filter((message, index
   Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
 ));
 
+function snippetParts(text: string) {
+  const keyword = searchQuery.value.trim();
+  if (!keyword) return [{ text, match: false }];
+  const lowerText = text.toLocaleLowerCase();
+  const lowerKeyword = keyword.toLocaleLowerCase();
+  const parts: Array<{ text: string; match: boolean }> = [];
+  let cursor = 0;
+  let found = lowerText.indexOf(lowerKeyword);
+  while (found >= 0) {
+    if (found > cursor) parts.push({ text: text.slice(cursor, found), match: false });
+    parts.push({ text: text.slice(found, found + keyword.length), match: true });
+    cursor = found + keyword.length;
+    found = lowerText.indexOf(lowerKeyword, cursor);
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor), match: false });
+  return parts;
+}
+
 const isServerSearchActive = computed(() => serverSearchResults.value !== null);
 const canLoadMoreVisible = computed(() => isServerSearchActive.value ? serverSearchHasMore.value : chatStore.hasMoreConversations);
 const isLoadingMoreVisible = computed(() => isServerSearchActive.value ? isLoadingMoreSearch.value : chatStore.isLoadingMoreConversations);
@@ -1059,7 +1077,7 @@ async function confirmDelete() {
           <p v-else-if="!filteredConversations.length" class="no-results">没有找到匹配的对话或消息</p>
           <TransitionGroup name="conversation-list">
           <div v-for="conversation in filteredConversations" :key="conversation.id" class="conversation-item" :class="{ active: conversation.id === chatStore.activeConversationId }">
-            <button class="conversation-select" type="button" @dblclick="renameConversation(conversation)" @click="selectConversation(conversation.id)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small></button>
+            <button class="conversation-select" type="button" @dblclick="renameConversation(conversation)" @click="selectConversation(conversation.id)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small><small v-if="conversation.searchSnippet" class="conversation-snippet"><span v-for="(part, partIndex) in snippetParts(conversation.searchSnippet)" :key="partIndex" :class="{ match: part.match }">{{ part.text }}</span></small></button>
             <div class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
           </div>
           </TransitionGroup>

@@ -11,6 +11,7 @@ export interface ConversationSummary {
   knowledgeBaseId: string | null;
   createdAt: string;
   updatedAt: string;
+  searchSnippet?: string;
 }
 
 export interface AiModelOption {

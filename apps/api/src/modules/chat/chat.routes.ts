@@ -97,7 +97,28 @@ export async function chatRoutes(app: FastifyInstance) {
       })
     ]);
     const hasMore = rows.length > limit;
-    const conversations = rows.slice(0, limit);
+    const pageConversations = rows.slice(0, limit);
+    const snippetByConversation = new Map<string, string>();
+    if (keyword && pageConversations.length) {
+      const matches = await prisma.message.findMany({
+        where: {
+          conversationId: { in: pageConversations.map((conversation) => conversation.id) },
+          content: { contains: keyword }
+        },
+        orderBy: [{ conversationId: "asc" }, { createdAt: "asc" }],
+        distinct: ["conversationId"],
+        select: { conversationId: true, content: true }
+      });
+      for (const match of matches) {
+        const snippet = buildSearchSnippet(match.content, keyword);
+        if (snippet) snippetByConversation.set(match.conversationId, snippet);
+      }
+    }
+    const conversations = pageConversations.map((conversation) => {
+      const summary = mapConversation(conversation);
+      const searchSnippet = snippetByConversation.get(conversation.id);
+      return searchSnippet ? { ...summary, searchSnippet } : summary;
+    });
     const groupCounts: Record<string, number> = {};
     let ungroupedCount = 0;
     for (const group of groupRows) {
@@ -105,7 +126,7 @@ export async function chatRoutes(app: FastifyInstance) {
       else ungroupedCount = group._count._all;
     }
     return {
-      conversations: conversations.map(mapConversation),
+      conversations,
       hasMore,
       nextOffset: hasMore ? offset + limit : null,
       total,
@@ -674,6 +695,16 @@ function dedupeWebCitations(citations: WebCitation[], offset: number) {
 function buildTitle(message: string) {
   const normalized = message.replace(/\s+/g, " ").trim();
   return normalized.length <= 24 ? normalized || "新的对话" : `${normalized.slice(0, 24)}...`;
+}
+function buildSearchSnippet(content: string | undefined, keyword: string) {
+  if (!content) return undefined;
+  const text = content.replace(/\s+/g, " ").trim();
+  if (!text) return undefined;
+  const index = text.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase());
+  if (index < 0) return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  const start = Math.max(0, index - 36);
+  const end = Math.min(text.length, index + keyword.length + 56);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 type MessageWithAttachments = Message & { attachments: Attachment[] };
 function mapConversation(conversation: Conversation): ConversationSummary {

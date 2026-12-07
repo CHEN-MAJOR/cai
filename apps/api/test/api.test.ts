@@ -349,6 +349,9 @@ test("conversation search paginates and respects filters", async () => {
     assert.equal(first.json().hasMore, true);
     assert.equal(first.json().nextOffset, 1);
     assert.deepEqual(first.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 B"]);
+    assert.ok(
+      (first.json().conversations[0].searchSnippet as string).includes("paginate-needle")
+    );
 
     const second = await app.inject({
       method: "GET",

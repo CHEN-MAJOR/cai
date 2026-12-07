@@ -103,6 +103,9 @@ test("conversation search matches message content and shows empty state", async 
   const search = page.getByLabel("搜索对话或消息");
   await search.fill("needle-e2e-message");
   await expect(page.locator(".conversation-item")).toHaveCount(1);
+  const snippet = page.locator(".conversation-snippet").first();
+  await expect(snippet).toContainText("needle-e2e-message");
+  await expect(snippet.locator("span.match")).toHaveText("needle-e2e-message");
 
   await search.fill("no-such-conversation-content");
   await expect(page.locator(".no-results")).toBeVisible();
