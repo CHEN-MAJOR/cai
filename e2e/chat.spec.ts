@@ -199,6 +199,31 @@ test("oauth login buttons use official provider icons", async ({ page }) => {
   await expect(google.locator('.oauth-provider-icon[data-provider="google"] svg path')).toHaveCount(4);
 });
 
+test("design system exposes shared tokens and modal widths", async ({ page }) => {
+  await page.goto("/");
+  const tokens = await page.evaluate(() => {
+    const styles = getComputedStyle(document.documentElement);
+    return {
+      radius: styles.getPropertyValue("--radius-lg").trim(),
+      space: styles.getPropertyValue("--space-4").trim(),
+      control: styles.getPropertyValue("--control-lg").trim(),
+      text: styles.getPropertyValue("--text-base").trim(),
+      font: styles.getPropertyValue("--font-ui").trim()
+    };
+  });
+  expect(tokens.radius).toBe("12px");
+  expect(tokens.space).toBe("16px");
+  expect(tokens.control).toBe("42px");
+  expect(tokens.text).toBe("14px");
+  expect(tokens.font).toContain("system-ui");
+
+  await page.locator(".profile-card").click();
+  await expect(page.locator(".account-dialog")).toBeVisible();
+  const box = await page.locator(".account-dialog").boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(480);
+});
+
 test("registered user can export data and delete the account", async ({ page, request }) => {
   const email = `e2e-account-${Date.now()}@example.com`;
   const password = "Cai-E2e-Pass-2026";

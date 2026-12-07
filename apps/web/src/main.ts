@@ -7,6 +7,7 @@ import "./styles/base.css";
 import "./styles/motion.css";
 import "./styles/ambient.css";
 import "./styles/personalization.css";
+import "./styles/design-system.css";
 
 migrateLegacyStorage();
 
