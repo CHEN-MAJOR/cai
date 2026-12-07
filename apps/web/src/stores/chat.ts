@@ -1,7 +1,7 @@
 import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation } from "../services/api";
+import { deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation, type ConversationFilter } from "../services/api";
 import { createBrowserId } from "../utils/id";
 import { buildActivePath, parentKey } from "../utils/messagePath";
 
@@ -24,6 +24,11 @@ export const useChatStore = defineStore("chat", () => {
   const isLoadingMoreConversations = ref(false);
   const hasMoreConversations = ref(false);
   const nextConversationOffset = ref<number | null>(null);
+  const conversationFilter = ref<ConversationFilter>("active");
+  const conversationGroupId = ref<string | null>(null);
+  const conversationTotal = ref(0);
+  const conversationGroupCounts = ref<Record<string, number>>({});
+  const conversationUngroupedCount = ref(0);
   const isLoadingMessages = ref(false);
   const isLoadingOlderMessages = ref(false);
   const hasMoreMessages = ref(false);
@@ -47,6 +52,7 @@ export const useChatStore = defineStore("chat", () => {
   const isLoadingAiModels = ref(false);
   let errorTimer: ReturnType<typeof setTimeout> | undefined;
   let streamController: AbortController | null = null;
+  let conversationRequestId = 0;
   const messageRenderKeys = new Map<string, string>();
 
   const activeConversation = computed(() => conversations.value.find((item) => item.id === activeConversationId.value));
@@ -56,36 +62,78 @@ export const useChatStore = defineStore("chat", () => {
   const webSearchAvailable = computed(() => Boolean(webSearchStatus.value?.enabled));
 
   async function loadConversations() {
+    const requestId = ++conversationRequestId;
     isLoadingConversations.value = true;
     clearError();
     try {
-      const page = await fetchConversationPage(0, CONVERSATION_PAGE_SIZE);
+      const page = await fetchConversationPage({
+        offset: 0,
+        limit: CONVERSATION_PAGE_SIZE,
+        filter: conversationFilter.value,
+        groupId: conversationGroupId.value
+      });
+      if (requestId !== conversationRequestId) return;
       conversations.value = page.conversations;
       hasMoreConversations.value = page.hasMore;
       nextConversationOffset.value = page.nextOffset;
+      conversationTotal.value = page.total;
+      conversationGroupCounts.value = page.groupCounts;
+      conversationUngroupedCount.value = page.ungroupedCount;
       isServiceAvailable.value = true;
       if (!activeConversationId.value && conversations.value[0]) await selectConversation(conversations.value[0].id);
       else {
         applyConversationSelection(activeConversation.value);
         applyConversationKnowledgeBase(activeConversation.value);
       }
-    } catch (error) { isServiceAvailable.value = false; showError(error); }
-    finally { isLoadingConversations.value = false; }
+    } catch (error) {
+      if (requestId === conversationRequestId) {
+        isServiceAvailable.value = false;
+        showError(error);
+      }
+    }
+    finally { if (requestId === conversationRequestId) isLoadingConversations.value = false; }
   }
 
   async function loadMoreConversations() {
     const offset = nextConversationOffset.value;
     if (offset === null || isLoadingMoreConversations.value || isLoadingConversations.value) return;
+    const requestId = conversationRequestId;
     isLoadingMoreConversations.value = true;
     clearError();
     try {
-      const page = await fetchConversationPage(offset, CONVERSATION_PAGE_SIZE);
+      const page = await fetchConversationPage({
+        offset,
+        limit: CONVERSATION_PAGE_SIZE,
+        filter: conversationFilter.value,
+        groupId: conversationGroupId.value
+      });
+      if (requestId !== conversationRequestId) return;
       const knownIds = new Set(conversations.value.map((item) => item.id));
       conversations.value = [...conversations.value, ...page.conversations.filter((item) => !knownIds.has(item.id))];
       hasMoreConversations.value = page.hasMore;
       nextConversationOffset.value = page.nextOffset;
-    } catch (error) { showError(error); }
+      conversationTotal.value = page.total;
+      conversationGroupCounts.value = page.groupCounts;
+      conversationUngroupedCount.value = page.ungroupedCount;
+    } catch (error) { if (requestId === conversationRequestId) showError(error); }
     finally { isLoadingMoreConversations.value = false; }
+  }
+
+  async function setConversationFilter(filter: ConversationFilter) {
+    if (conversationFilter.value === filter) return;
+    conversationFilter.value = filter;
+    await loadConversations();
+  }
+
+  async function setConversationGroup(groupId: string | null) {
+    if (conversationGroupId.value === groupId) return;
+    conversationGroupId.value = groupId;
+    await loadConversations();
+  }
+
+  function resetConversationQuery() {
+    conversationFilter.value = "active";
+    conversationGroupId.value = null;
   }
 
   async function loadAiModels() {
@@ -257,8 +305,12 @@ export const useChatStore = defineStore("chat", () => {
   async function removeConversation(conversationId: string) {
     if (isStreaming.value) return false;
     try {
+      const removed = conversations.value.find((item) => item.id === conversationId);
       await deleteConversation(conversationId);
       conversations.value = conversations.value.filter((item) => item.id !== conversationId);
+      conversationTotal.value = Math.max(0, conversationTotal.value - 1);
+      if (removed?.groupId) conversationGroupCounts.value[removed.groupId] = Math.max(0, (conversationGroupCounts.value[removed.groupId] ?? 0) - 1);
+      else if (removed) conversationUngroupedCount.value = Math.max(0, conversationUngroupedCount.value - 1);
       if (activeConversationId.value === conversationId) {
         const next = conversations.value.find((item) => !item.isArchived);
         next ? await selectConversation(next.id) : startNewConversation();
@@ -274,6 +326,7 @@ export const useChatStore = defineStore("chat", () => {
     try {
       upsertConversation(await updateConversation(conversationId, updates));
       sortConversations();
+      if (updates.isFavorite !== undefined || updates.isArchived !== undefined || updates.groupId !== undefined) await loadConversations();
       return true;
     } catch (error) { showError(error); return false; }
   }
@@ -447,10 +500,11 @@ export const useChatStore = defineStore("chat", () => {
   });
 
   return {
-    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, editConversation,
+    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
     errorMessage, hasMoreConversations, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMoreConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, resetConversationQuery, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
+    setConversationFilter, setConversationGroup,
     startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
   };
 });

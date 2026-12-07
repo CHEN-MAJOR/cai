@@ -9,13 +9,17 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const response = await request.get("http://127.0.0.1:4100/api/conversations", {
-    headers: { "x-user-id": guestId }
-  });
-  if (!response.ok()) return;
-  const payload = await response.json() as { conversations: Array<{ id: string }> };
-  for (const conversation of payload.conversations) {
-    await request.delete(`http://127.0.0.1:4100/api/conversations/${conversation.id}`, {
+  const ids = new Set<string>();
+  for (const filter of ["active", "favorites", "archived"]) {
+    const response = await request.get(`http://127.0.0.1:4100/api/conversations?filter=${filter}&limit=100`, {
+      headers: { "x-user-id": guestId }
+    });
+    if (!response.ok()) continue;
+    const payload = await response.json() as { conversations: Array<{ id: string }> };
+    for (const conversation of payload.conversations) ids.add(conversation.id);
+  }
+  for (const id of ids) {
+    await request.delete(`http://127.0.0.1:4100/api/conversations/${id}`, {
       headers: { "x-user-id": guestId }
     });
   }
@@ -35,6 +39,46 @@ test("guest can chat and reload conversation history", async ({ page }) => {
   await page.reload();
   await expect(page.locator(".message-row.user").getByText("E2E 历史与分页测试")).toBeVisible();
   await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible();
+});
+
+test("conversation filters query the server across favorite and archive views", async ({ page }) => {
+  await page.goto("/");
+  const composer = page.getByLabel("消息内容");
+  await composer.fill("E2E 收藏归档筛选测试");
+  await composer.press("Enter");
+  await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+
+  const filters = page.locator(".conversation-filters");
+  const patchConversation = page.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url()));
+  const listConversations = (filter: string) =>
+    page.waitForResponse((response) => response.request().method() === "GET" && response.url().includes(`filter=${filter}`));
+
+  await page.locator(".conversation-item").first().getByTitle("收藏", { exact: true }).click();
+  await patchConversation;
+  await Promise.all([
+    listConversations("favorites"),
+    filters.getByRole("button", { name: "收藏" }).click()
+  ]);
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+
+  const archiveConversation = page.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url()));
+  await page.locator(".conversation-item").first().getByTitle("归档", { exact: true }).click();
+  await archiveConversation;
+  await expect(page.locator(".conversation-item")).toHaveCount(0);
+
+  await Promise.all([
+    listConversations("archived"),
+    filters.getByRole("button", { name: "归档" }).click()
+  ]);
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+
+  await Promise.all([
+    listConversations("active"),
+    filters.getByRole("button", { name: "最近" }).click()
+  ]);
+  await expect(page.locator(".conversation-item")).toHaveCount(0);
+  await expect(page.locator(".no-conversations")).toBeVisible();
 });
 
 test("registered user can export data and delete the account", async ({ page, request }) => {

@@ -102,7 +102,6 @@ const serverSearchResults = ref<ConversationSummary[] | null>(null);
 const isSearchingConversations = ref(false);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchRequestId = 0;
-const conversationFilter = ref<"active" | "favorites" | "archived">("active");
 const messageList = ref<HTMLElement | null>(null);
 const composerInput = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -140,7 +139,7 @@ const uploadProgress = ref(0);
 const editingMessageId = ref<string | null>(null);
 const groups = ref<ConversationGroup[]>([]);
 const cloudPrompts = ref<PromptTemplate[]>([]);
-const activeGroupId = ref<string | null>(null);
+const activeGroupId = computed(() => chatStore.conversationGroupId);
 const isWorkspaceLoading = ref(false);
 const isWorkspaceSyncing = ref(false);
 const workspaceBusyId = ref<string | null>(null);
@@ -175,10 +174,12 @@ const suggestions = [
 const filteredConversations = computed(() => {
   const query = searchQuery.value.trim().toLocaleLowerCase();
   const source = serverSearchResults.value ?? chatStore.conversations;
+  const filter = chatStore.conversationFilter;
+  const groupId = chatStore.conversationGroupId;
   return source.filter((item) => {
     const matchesSearch = serverSearchResults.value ? true : (!query || item.title.toLocaleLowerCase().includes(query));
-    const matchesFilter = conversationFilter.value === "favorites" ? item.isFavorite && !item.isArchived : conversationFilter.value === "archived" ? item.isArchived : !item.isArchived;
-    const matchesGroup = !activeGroupId.value || item.groupId === activeGroupId.value;
+    const matchesFilter = filter === "favorites" ? item.isFavorite && !item.isArchived : filter === "archived" ? item.isArchived : !item.isArchived;
+    const matchesGroup = !groupId || item.groupId === groupId;
     return matchesSearch && matchesFilter && matchesGroup;
   });
 });
@@ -186,7 +187,7 @@ const visibleMessages = computed(() => chatStore.messages.filter((message, index
   Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
 ));
 
-watch(searchQuery, (value) => {
+watch([searchQuery, () => chatStore.conversationFilter, () => chatStore.conversationGroupId], ([value]) => {
   if (searchTimer) clearTimeout(searchTimer);
   const keyword = value.trim();
 
@@ -201,7 +202,10 @@ watch(searchQuery, (value) => {
   searchTimer = setTimeout(async () => {
     isSearchingConversations.value = true;
     try {
-      const results = await searchConversations(keyword);
+      const results = await searchConversations(keyword, {
+        filter: chatStore.conversationFilter,
+        groupId: chatStore.conversationGroupId
+      });
       if (requestId === searchRequestId) serverSearchResults.value = results;
     } catch {
       if (requestId === searchRequestId) serverSearchResults.value = null;
@@ -213,8 +217,11 @@ watch(searchQuery, (value) => {
 const draftCount = computed(() => draft.value.length);
 const workspaceGroups = computed(() => groups.value.map((group) => ({
   ...group,
-  conversationCount: chatStore.conversations.filter((item) => item.groupId === group.id).length
+  conversationCount: chatStore.conversationGroupCounts[group.id] ?? 0
 })));
+const totalConversationCount = computed(() =>
+  chatStore.conversationUngroupedCount + Object.values(chatStore.conversationGroupCounts).reduce((total, count) => total + count, 0)
+);
 const workspacePrompts = computed(() => cloudPrompts.value.map((prompt) => ({
   ...prompt, isSynced: true, description: "云端同步"
 })));
@@ -768,13 +775,14 @@ function openWorkspace(tab: "groups" | "prompts") {
   isWorkspaceOpen.value = true;
 }
 async function handleAccountChanged(user: AuthUser | null) {
+  if (currentUser.value?.id !== user?.id) chatStore.resetConversationQuery();
   currentUser.value = user;
   pendingResetToken.value = null;
   chatStore.startNewConversation();
   await Promise.all([chatStore.loadConversations(), loadWorkspace()]);
 }
 function selectGroup(id: string | null) {
-  activeGroupId.value = id;
+  void chatStore.setConversationGroup(id);
   isWorkspaceOpen.value = false;
 }
 async function handleCreateGroup(name: string) {
@@ -793,8 +801,8 @@ async function handleDeleteGroup(id: string) {
   try {
     await deleteGroup(id);
     groups.value = groups.value.filter((item) => item.id !== id);
-    if (activeGroupId.value === id) activeGroupId.value = null;
-    await chatStore.loadConversations();
+    if (activeGroupId.value === id) await chatStore.setConversationGroup(null);
+    else await chatStore.loadConversations();
   } finally { workspaceBusyId.value = null; }
 }
 async function moveConversationToGroup(conversation: ConversationSummary, groupId: string | null) {
@@ -949,8 +957,8 @@ async function confirmDelete() {
       </div>
       <button class="new-chat-button" type="button" @click="startNewConversation"><span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span><kbd>⌘ K</kbd></button>
       <div class="conversation-section">
-        <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ filteredConversations.length }}</span></div>
-        <div class="conversation-filters"><button type="button" :class="{ active: conversationFilter === 'active' }" @click="conversationFilter = 'active'">最近</button><button type="button" :class="{ active: conversationFilter === 'favorites' }" @click="conversationFilter = 'favorites'">收藏</button><button type="button" :class="{ active: conversationFilter === 'archived' }" @click="conversationFilter = 'archived'">归档</button></div>
+        <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ serverSearchResults ? filteredConversations.length : chatStore.conversationTotal }}</span></div>
+        <div class="conversation-filters"><button type="button" :class="{ active: chatStore.conversationFilter === 'active' }" @click="chatStore.setConversationFilter('active')">最近</button><button type="button" :class="{ active: chatStore.conversationFilter === 'favorites' }" @click="chatStore.setConversationFilter('favorites')">收藏</button><button type="button" :class="{ active: chatStore.conversationFilter === 'archived' }" @click="chatStore.setConversationFilter('archived')">归档</button></div>
         <label v-if="chatStore.conversations.length" class="conversation-search">
           <Search :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
           <button v-if="searchQuery" type="button" aria-label="清除搜索" @click="searchQuery = ''"><X :size="14" /></button>
@@ -1110,7 +1118,7 @@ async function confirmDelete() {
       </div>
     </section>
 
-    <Transition name="drawer"><div v-if="isWorkspaceOpen" class="settings-backdrop workspace-backdrop" @click.self="isWorkspaceOpen = false"><WorkspaceLibrary :groups="workspaceGroups" :prompts="workspacePrompts" :active-group-id="activeGroupId" :total-conversation-count="chatStore.conversations.length" :initial-tab="workspaceTab" :loading="isWorkspaceLoading" :syncing="isWorkspaceSyncing" :busy-id="workspaceBusyId" :sync-error="workspaceError" @close="isWorkspaceOpen = false" @select-group="selectGroup" @create-group="handleCreateGroup" @rename-group="handleRenameGroup" @delete-group="handleDeleteGroup" @create-prompt="handleCreatePrompt" @update-prompt="handleUpdatePrompt" @delete-prompt="handleDeletePrompt" @use-prompt="handleUseCloudPrompt" @sync="loadWorkspace" /></div></Transition>
+    <Transition name="drawer"><div v-if="isWorkspaceOpen" class="settings-backdrop workspace-backdrop" @click.self="isWorkspaceOpen = false"><WorkspaceLibrary :groups="workspaceGroups" :prompts="workspacePrompts" :active-group-id="activeGroupId" :total-conversation-count="totalConversationCount" :initial-tab="workspaceTab" :loading="isWorkspaceLoading" :syncing="isWorkspaceSyncing" :busy-id="workspaceBusyId" :sync-error="workspaceError" @close="isWorkspaceOpen = false" @select-group="selectGroup" @create-group="handleCreateGroup" @rename-group="handleRenameGroup" @delete-group="handleDeleteGroup" @create-prompt="handleCreatePrompt" @update-prompt="handleUpdatePrompt" @delete-prompt="handleDeletePrompt" @use-prompt="handleUseCloudPrompt" @sync="loadWorkspace" /></div></Transition>
 
     <Transition name="drawer">
       <div v-if="isSettingsOpen" class="settings-backdrop" @click.self="isSettingsOpen = false">

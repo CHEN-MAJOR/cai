@@ -213,17 +213,23 @@ test("conversation CRUD and invalid model validation", async () => {
   }
 });
 
-test("conversation pagination returns offsets and hasMore", async () => {
+test("conversation pagination returns offsets, filters and group counts", async () => {
   const userId = `test-conversation-page-${Date.now()}`;
   const headers = { "x-user-id": userId };
   const base = Date.now();
 
   try {
     await prisma.user.create({ data: { id: userId, name: "会话分页测试" } });
-    const titles = ["最早会话", "中间会话", "最新会话"];
-    for (const [index, title] of titles.entries()) {
+    const group = await prisma.conversationGroup.create({ data: { userId, name: "分页分组" } });
+    const conversations = [
+      { title: "最早会话", isFavorite: false, isArchived: false, groupId: null },
+      { title: "中间会话", isFavorite: false, isArchived: false, groupId: group.id },
+      { title: "收藏会话", isFavorite: true, isArchived: false, groupId: group.id },
+      { title: "归档会话", isFavorite: false, isArchived: true, groupId: group.id }
+    ];
+    for (const [index, item] of conversations.entries()) {
       await prisma.conversation.create({
-        data: { userId, title, updatedAt: new Date(base + index * 1_000) }
+        data: { userId, ...item, updatedAt: new Date(base + index * 1_000) }
       });
     }
 
@@ -235,11 +241,14 @@ test("conversation pagination returns offsets and hasMore", async () => {
     assert.equal(first.statusCode, 200);
     assert.deepEqual(
       first.json().conversations.map((item: { title: string }) => item.title),
-      ["最新会话", "中间会话"]
+      ["收藏会话", "中间会话"]
     );
     assert.equal(first.json().hasMore, true);
     assert.equal(first.json().nextOffset, 2);
+    assert.equal(first.json().total, 3);
     assert.equal(first.json().searched, false);
+    assert.equal(first.json().groupCounts[group.id], 3);
+    assert.equal(first.json().ungroupedCount, 1);
 
     const second = await app.inject({
       method: "GET",
@@ -253,6 +262,40 @@ test("conversation pagination returns offsets and hasMore", async () => {
     );
     assert.equal(second.json().hasMore, false);
     assert.equal(second.json().nextOffset, null);
+    assert.equal(second.json().total, 3);
+
+    const favorites = await app.inject({
+      method: "GET",
+      url: "/api/conversations?filter=favorites",
+      headers
+    });
+    assert.deepEqual(
+      favorites.json().conversations.map((item: { title: string }) => item.title),
+      ["收藏会话"]
+    );
+    assert.equal(favorites.json().total, 1);
+
+    const archived = await app.inject({
+      method: "GET",
+      url: "/api/conversations?filter=archived",
+      headers
+    });
+    assert.deepEqual(
+      archived.json().conversations.map((item: { title: string }) => item.title),
+      ["归档会话"]
+    );
+    assert.equal(archived.json().total, 1);
+
+    const grouped = await app.inject({
+      method: "GET",
+      url: `/api/conversations?groupId=${group.id}`,
+      headers
+    });
+    assert.deepEqual(
+      grouped.json().conversations.map((item: { title: string }) => item.title),
+      ["收藏会话", "中间会话"]
+    );
+    assert.equal(grouped.json().total, 2);
 
     const invalid = await app.inject({
       method: "GET",
@@ -260,8 +303,16 @@ test("conversation pagination returns offsets and hasMore", async () => {
       headers
     });
     assert.equal(invalid.statusCode, 400);
+
+    const invalidFilter = await app.inject({
+      method: "GET",
+      url: "/api/conversations?filter=unknown",
+      headers
+    });
+    assert.equal(invalidFilter.statusCode, 400);
   } finally {
     await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.conversationGroup.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   }
 });

@@ -16,8 +16,11 @@ import { streamChatWithTools } from "../tools/tool-loop.js";
 import { buildToolDefinitions, executeTool, type ToolContext } from "../tools/tools.js";
 
 const idParams = z.object({ id: z.string().min(1).max(191) });
+const conversationFilterSchema = z.enum(["active", "favorites", "archived"]);
 const conversationListQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  filter: conversationFilterSchema.default("active"),
+  groupId: z.string().min(1).max(191).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0)
 });
@@ -63,28 +66,55 @@ export async function chatRoutes(app: FastifyInstance) {
     const keyword = query.data.q?.trim();
     const limit = keyword ? 50 : query.data.limit;
     const offset = keyword ? 0 : query.data.offset;
-    const rows = await prisma.conversation.findMany({
-      where: {
-        userId: user.id,
-        ...(keyword
-          ? {
-              OR: [
-                { title: { contains: keyword } },
-                { messages: { some: { content: { contains: keyword } } } }
-              ]
-            }
-          : {})
-      },
-      orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
-      skip: offset,
-      take: limit + 1
-    });
+    const { filter, groupId } = query.data;
+    const where: Prisma.ConversationWhereInput = {
+      userId: user.id,
+      ...(filter === "favorites"
+        ? { isFavorite: true, isArchived: false }
+        : filter === "archived"
+          ? { isArchived: true }
+          : { isArchived: false }),
+      ...(groupId ? { groupId } : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { title: { contains: keyword } },
+              { messages: { some: { content: { contains: keyword } } } }
+            ]
+          }
+        : {})
+    };
+    const [rows, total, groupRows] = await Promise.all([
+      prisma.conversation.findMany({
+        where,
+        orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
+        skip: offset,
+        take: limit + 1
+      }),
+      prisma.conversation.count({ where }),
+      prisma.conversation.groupBy({
+        by: ["groupId"],
+        where: { userId: user.id },
+        _count: { _all: true }
+      })
+    ]);
     const hasMore = rows.length > limit;
     const conversations = rows.slice(0, limit);
+    const groupCounts: Record<string, number> = {};
+    let ungroupedCount = 0;
+    for (const group of groupRows) {
+      if (group.groupId) groupCounts[group.groupId] = group._count._all;
+      else ungroupedCount = group._count._all;
+    }
     return {
       conversations: conversations.map(mapConversation),
       hasMore,
       nextOffset: hasMore ? offset + limit : null,
+      total,
+      filter,
+      groupId: groupId ?? null,
+      groupCounts,
+      ungroupedCount,
       searched: Boolean(keyword)
     };
   });

@@ -132,17 +132,30 @@ async function apiFetch(path: string, init: RequestInit = {}, retryCsrf = true) 
   return response;
 }
 
-export async function fetchConversationPage(offset = 0, limit = 50) {
-  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+export type ConversationFilter = "active" | "favorites" | "archived";
+export type ConversationPage = {
+  conversations: ConversationSummary[];
+  hasMore: boolean;
+  nextOffset: number | null;
+  total: number;
+  filter: ConversationFilter;
+  groupId: string | null;
+  groupCounts: Record<string, number>;
+  ungroupedCount: number;
+};
+export async function fetchConversationPage(options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}) {
+  const params = new URLSearchParams({
+    offset: String(options.offset ?? 0),
+    limit: String(options.limit ?? 50),
+    filter: options.filter ?? "active"
+  });
+  if (options.groupId) params.set("groupId", options.groupId);
   const response = await apiFetch(`/api/conversations?${params.toString()}`);
-  return (await response.json()) as {
-    conversations: ConversationSummary[];
-    hasMore: boolean;
-    nextOffset: number | null;
-  };
+  return (await response.json()) as ConversationPage;
 }
-export async function searchConversations(query: string) {
-  const params = new URLSearchParams({ q: query });
+export async function searchConversations(query: string, options: { filter?: ConversationFilter; groupId?: string | null } = {}) {
+  const params = new URLSearchParams({ q: query, filter: options.filter ?? "active" });
+  if (options.groupId) params.set("groupId", options.groupId);
   const response = await apiFetch(`/api/conversations?${params.toString()}`);
   return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
 }
