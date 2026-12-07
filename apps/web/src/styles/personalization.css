@@ -75,7 +75,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size:13px;
   font-weight: 650;
 }
 
@@ -85,14 +85,14 @@
   border-radius: 999px;
   color: var(--accent);
   background: var(--accent-soft);
-  font-size: 8px;
+  font-size:10px;
   font-weight: 650;
 }
 
 .preset-setting > .setting-label small {
   margin-left: auto;
   color: var(--subtle);
-  font-size: 8px;
+  font-size:10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -131,7 +131,7 @@
 .preset-apply > span {
   overflow: hidden;
   color: var(--text);
-  font-size: 10px;
+  font-size:11px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -139,7 +139,7 @@
 
 .preset-apply > small {
   color: var(--subtle);
-  font-size: 7px;
+  font-size:10px;
 }
 
 .preset-apply:hover,
@@ -201,7 +201,7 @@
   outline: 0;
   color: var(--text);
   background: var(--surface);
-  font-size: 10px;
+  font-size:11px;
 }
 
 .preset-save-form input:focus {
@@ -213,7 +213,7 @@
   min-height: 14px;
   margin: -1px 2px 0;
   color: var(--accent-ink, var(--accent));
-  font-size: 9px;
+  font-size:10px;
   line-height: 14px;
   opacity: 0;
   transition: opacity 160ms ease;
@@ -301,13 +301,13 @@
 
 .soft-intensity-header > label {
   color: var(--muted);
-  font-size: 10px;
+  font-size:11px;
   font-weight: 600;
 }
 
 .intensity-scale {
   color: var(--subtle);
-  font-size: 8px;
+  font-size:10px;
 }
 
 .soft-intensity input[type="range"] {
@@ -369,7 +369,7 @@
   border-radius: 6px;
   color: var(--accent-ink, var(--accent));
   background: var(--surface);
-  font-size: 9px;
+  font-size:10px;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }

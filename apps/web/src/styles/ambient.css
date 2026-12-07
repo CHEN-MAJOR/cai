@@ -410,7 +410,7 @@
   align-items: center;
   gap: 5px;
   color: color-mix(in srgb, var(--muted) 80%, var(--sci-cyan));
-  font-size: 8px;
+  font-size:10px;
   font-weight: 700;
   letter-spacing: .12em;
 }
@@ -560,7 +560,7 @@
   background: transparent !important;
   box-shadow: none !important;
 }
-.service-copy small { color: color-mix(in srgb, var(--muted) 70%, var(--sci-cyan)); font-size: 7px; font-weight: 750; letter-spacing: .13em; }
+.service-copy small { color: color-mix(in srgb, var(--muted) 70%, var(--sci-cyan)); font-size:10px; font-weight: 750; letter-spacing: .13em; }
 .service-state.offline .service-radar { border-color: color-mix(in srgb, #df775b 35%, var(--border)); }
 
 .profile-card {
