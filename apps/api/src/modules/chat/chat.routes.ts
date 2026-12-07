@@ -64,9 +64,7 @@ export async function chatRoutes(app: FastifyInstance) {
     if (!query.success) return reply.code(400).send({ error: "搜索参数无效。" });
 
     const keyword = query.data.q?.trim();
-    const limit = keyword ? 50 : query.data.limit;
-    const offset = keyword ? 0 : query.data.offset;
-    const { filter, groupId } = query.data;
+    const { filter, groupId, limit, offset } = query.data;
     const where: Prisma.ConversationWhereInput = {
       userId: user.id,
       ...(filter === "favorites"
@@ -87,7 +85,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const [rows, total, groupRows] = await Promise.all([
       prisma.conversation.findMany({
         where,
-        orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
+        orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
         skip: offset,
         take: limit + 1
       }),

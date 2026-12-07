@@ -81,6 +81,22 @@ test("conversation filters query the server across favorite and archive views", 
   await expect(page.locator(".no-conversations")).toBeVisible();
 });
 
+test("conversation search matches message content and shows empty state", async ({ page }) => {
+  await page.goto("/");
+  const composer = page.getByLabel("消息内容");
+  await composer.fill("E2E 搜索关键字 needle-e2e-message");
+  await composer.press("Enter");
+  await expect(page.getByText(/mock 模型返回的流式内容/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+
+  const search = page.getByLabel("搜索对话或消息");
+  await search.fill("needle-e2e-message");
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+
+  await search.fill("no-such-conversation-content");
+  await expect(page.locator(".no-results")).toBeVisible();
+});
+
 test("registered user can export data and delete the account", async ({ page, request }) => {
   const email = `e2e-account-${Date.now()}@example.com`;
   const password = "Cai-E2e-Pass-2026";

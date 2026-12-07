@@ -317,6 +317,63 @@ test("conversation pagination returns offsets, filters and group counts", async 
   }
 });
 
+test("conversation search paginates and respects filters", async () => {
+  const userId = `test-conversation-search-${Date.now()}`;
+  const headers = { "x-user-id": userId };
+  const base = Date.now();
+
+  try {
+    await prisma.user.create({ data: { id: userId, name: "会话搜索分页测试" } });
+    const rows = [
+      { title: "搜索会话 A", isArchived: false },
+      { title: "搜索会话 B", isArchived: false },
+      { title: "搜索会话 C", isArchived: true }
+    ];
+    for (const [index, row] of rows.entries()) {
+      const conversation = await prisma.conversation.create({
+        data: { userId, title: row.title, isArchived: row.isArchived, updatedAt: new Date(base + index * 1_000) }
+      });
+      await prisma.message.create({
+        data: { conversationId: conversation.id, role: "USER", content: `paginate-needle 第 ${index} 条消息` }
+      });
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/conversations?q=paginate-needle&limit=1",
+      headers
+    });
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.json().searched, true);
+    assert.equal(first.json().total, 2);
+    assert.equal(first.json().hasMore, true);
+    assert.equal(first.json().nextOffset, 1);
+    assert.deepEqual(first.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 B"]);
+
+    const second = await app.inject({
+      method: "GET",
+      url: "/api/conversations?q=paginate-needle&limit=1&offset=1",
+      headers
+    });
+    assert.equal(second.statusCode, 200);
+    assert.equal(second.json().hasMore, false);
+    assert.equal(second.json().nextOffset, null);
+    assert.deepEqual(second.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 A"]);
+
+    const archived = await app.inject({
+      method: "GET",
+      url: "/api/conversations?q=paginate-needle&filter=archived",
+      headers
+    });
+    assert.equal(archived.statusCode, 200);
+    assert.equal(archived.json().total, 1);
+    assert.deepEqual(archived.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 C"]);
+  } finally {
+    await prisma.conversation.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
+});
+
 test("message pagination returns the latest page and older cursors", async () => {
   const userId = `test-messages-${Date.now()}`;
   const headers = { "x-user-id": userId };

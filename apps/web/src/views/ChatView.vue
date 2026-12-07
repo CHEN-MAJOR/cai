@@ -99,7 +99,12 @@ const chatStore = useChatStore();
 const draft = ref("");
 const searchQuery = ref("");
 const serverSearchResults = ref<ConversationSummary[] | null>(null);
+const serverSearchTotal = ref(0);
+const serverSearchHasMore = ref(false);
+const serverSearchNextOffset = ref<number | null>(null);
 const isSearchingConversations = ref(false);
+const isLoadingMoreSearch = ref(false);
+const SEARCH_PAGE_SIZE = 50;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchRequestId = 0;
 const messageList = ref<HTMLElement | null>(null);
@@ -187,33 +192,92 @@ const visibleMessages = computed(() => chatStore.messages.filter((message, index
   Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
 ));
 
+const isServerSearchActive = computed(() => serverSearchResults.value !== null);
+const canLoadMoreVisible = computed(() => isServerSearchActive.value ? serverSearchHasMore.value : chatStore.hasMoreConversations);
+const isLoadingMoreVisible = computed(() => isServerSearchActive.value ? isLoadingMoreSearch.value : chatStore.isLoadingMoreConversations);
+
+async function runServerSearch(keyword: string, requestId: number) {
+  isSearchingConversations.value = true;
+  try {
+    const page = await searchConversations(keyword, {
+      offset: 0,
+      limit: SEARCH_PAGE_SIZE,
+      filter: chatStore.conversationFilter,
+      groupId: chatStore.conversationGroupId
+    });
+    if (requestId !== searchRequestId) return;
+    serverSearchResults.value = page.conversations;
+    serverSearchTotal.value = page.total;
+    serverSearchHasMore.value = page.hasMore;
+    serverSearchNextOffset.value = page.nextOffset;
+  } catch {
+    if (requestId !== searchRequestId) return;
+    serverSearchResults.value = null;
+    serverSearchTotal.value = 0;
+    serverSearchHasMore.value = false;
+    serverSearchNextOffset.value = null;
+  } finally {
+    if (requestId === searchRequestId) isSearchingConversations.value = false;
+  }
+}
+
+function refreshServerSearch() {
+  const keyword = searchQuery.value.trim();
+  if (keyword.length < 2) return;
+  if (searchTimer) clearTimeout(searchTimer);
+  const requestId = ++searchRequestId;
+  void runServerSearch(keyword, requestId);
+}
+
 watch([searchQuery, () => chatStore.conversationFilter, () => chatStore.conversationGroupId], ([value]) => {
   if (searchTimer) clearTimeout(searchTimer);
   const keyword = value.trim();
+  serverSearchHasMore.value = false;
+  serverSearchNextOffset.value = null;
+  isLoadingMoreSearch.value = false;
 
   if (keyword.length < 2) {
     searchRequestId += 1;
     serverSearchResults.value = null;
+    serverSearchTotal.value = 0;
     isSearchingConversations.value = false;
     return;
   }
 
   const requestId = ++searchRequestId;
-  searchTimer = setTimeout(async () => {
-    isSearchingConversations.value = true;
-    try {
-      const results = await searchConversations(keyword, {
-        filter: chatStore.conversationFilter,
-        groupId: chatStore.conversationGroupId
-      });
-      if (requestId === searchRequestId) serverSearchResults.value = results;
-    } catch {
-      if (requestId === searchRequestId) serverSearchResults.value = null;
-    } finally {
-      if (requestId === searchRequestId) isSearchingConversations.value = false;
-    }
-  }, 350);
+  searchTimer = setTimeout(() => void runServerSearch(keyword, requestId), 350);
 });
+
+async function loadMoreSearchResults() {
+  const offset = serverSearchNextOffset.value;
+  const keyword = searchQuery.value.trim();
+  if (offset === null || keyword.length < 2 || isLoadingMoreSearch.value || isSearchingConversations.value) return;
+  const requestId = searchRequestId;
+  isLoadingMoreSearch.value = true;
+  try {
+    const page = await searchConversations(keyword, {
+      offset,
+      limit: SEARCH_PAGE_SIZE,
+      filter: chatStore.conversationFilter,
+      groupId: chatStore.conversationGroupId
+    });
+    if (requestId !== searchRequestId) return;
+    const knownIds = new Set((serverSearchResults.value ?? []).map((item) => item.id));
+    serverSearchResults.value = [...(serverSearchResults.value ?? []), ...page.conversations.filter((item) => !knownIds.has(item.id))];
+    serverSearchTotal.value = page.total;
+    serverSearchHasMore.value = page.hasMore;
+    serverSearchNextOffset.value = page.nextOffset;
+  } catch {
+    // Keep the current result page; the next click can retry.
+  } finally {
+    if (requestId === searchRequestId) isLoadingMoreSearch.value = false;
+  }
+}
+
+function loadMoreVisibleConversations() {
+  if (isServerSearchActive.value) void loadMoreSearchResults();
+  else void chatStore.loadMoreConversations();
+}
 const draftCount = computed(() => draft.value.length);
 const workspaceGroups = computed(() => groups.value.map((group) => ({
   ...group,
@@ -807,6 +871,7 @@ async function handleDeleteGroup(id: string) {
 }
 async function moveConversationToGroup(conversation: ConversationSummary, groupId: string | null) {
   await chatStore.editConversation(conversation.id, { groupId });
+  if (isServerSearchActive.value) refreshServerSearch();
 }
 function handleConversationGroupChange(conversation: ConversationSummary, event: Event) {
   const value = (event.target as HTMLSelectElement).value;
@@ -874,13 +939,18 @@ function requestDelete(conversation: ConversationSummary) {
 }
 async function renameConversation(conversation: ConversationSummary) {
   const title = window.prompt("输入新的会话名称", conversation.title)?.trim();
-  if (title && title !== conversation.title) await chatStore.editConversation(conversation.id, { title });
+  if (title && title !== conversation.title) {
+    await chatStore.editConversation(conversation.id, { title });
+    if (isServerSearchActive.value) refreshServerSearch();
+  }
 }
 async function toggleFavorite(conversation: ConversationSummary) {
   await chatStore.editConversation(conversation.id, { isFavorite: !conversation.isFavorite });
+  if (isServerSearchActive.value) refreshServerSearch();
 }
 async function toggleArchive(conversation: ConversationSummary) {
   await chatStore.editConversation(conversation.id, { isArchived: !conversation.isArchived });
+  if (isServerSearchActive.value) refreshServerSearch();
   if (!conversation.isArchived && conversation.id === chatStore.activeConversationId) startNewConversation();
 }
 function editMessage(message: { id: string; content: string }) {
@@ -930,6 +1000,7 @@ async function confirmDelete() {
     }
     if (serverSearchResults.value) {
       serverSearchResults.value = serverSearchResults.value.filter((item) => item.id !== conversation.id);
+      serverSearchTotal.value = Math.max(0, serverSearchTotal.value - 1);
     }
     deleteDialog.value?.close();
     pendingDelete.value = null;
@@ -957,10 +1028,10 @@ async function confirmDelete() {
       </div>
       <button class="new-chat-button" type="button" @click="startNewConversation"><span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span><kbd>⌘ K</kbd></button>
       <div class="conversation-section">
-        <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ serverSearchResults ? filteredConversations.length : chatStore.conversationTotal }}</span></div>
+        <div class="section-heading"><p class="section-label">{{ activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ isServerSearchActive ? serverSearchTotal : chatStore.conversationTotal }}</span></div>
         <div class="conversation-filters"><button type="button" :class="{ active: chatStore.conversationFilter === 'active' }" @click="chatStore.setConversationFilter('active')">最近</button><button type="button" :class="{ active: chatStore.conversationFilter === 'favorites' }" @click="chatStore.setConversationFilter('favorites')">收藏</button><button type="button" :class="{ active: chatStore.conversationFilter === 'archived' }" @click="chatStore.setConversationFilter('archived')">归档</button></div>
         <label v-if="chatStore.conversations.length" class="conversation-search">
-          <Search :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
+          <LoaderCircle v-if="isSearchingConversations" class="spin" :size="15" /><Search v-else :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
           <button v-if="searchQuery" type="button" aria-label="清除搜索" @click="searchQuery = ''"><X :size="14" /></button>
         </label>
         <div class="conversation-list">
@@ -973,10 +1044,10 @@ async function confirmDelete() {
             <div class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
           </div>
           </TransitionGroup>
-          <button v-if="serverSearchResults === null && chatStore.hasMoreConversations" class="conversation-load-more" type="button" :disabled="chatStore.isLoadingMoreConversations" @click="chatStore.loadMoreConversations()">
-            <LoaderCircle v-if="chatStore.isLoadingMoreConversations" class="spin" :size="15" />
+          <button v-if="canLoadMoreVisible" class="conversation-load-more" type="button" :disabled="isLoadingMoreVisible" @click="loadMoreVisibleConversations">
+            <LoaderCircle v-if="isLoadingMoreVisible" class="spin" :size="15" />
             <ChevronDown v-else :size="15" />
-            <span>{{ chatStore.isLoadingMoreConversations ? '正在加载' : '加载更多会话' }}</span>
+            <span>{{ isLoadingMoreVisible ? '正在加载' : isServerSearchActive ? '加载更多搜索结果' : '加载更多会话' }}</span>
           </button>
         </div>
       </div>

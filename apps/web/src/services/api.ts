@@ -153,11 +153,16 @@ export async function fetchConversationPage(options: { offset?: number; limit?: 
   const response = await apiFetch(`/api/conversations?${params.toString()}`);
   return (await response.json()) as ConversationPage;
 }
-export async function searchConversations(query: string, options: { filter?: ConversationFilter; groupId?: string | null } = {}) {
-  const params = new URLSearchParams({ q: query, filter: options.filter ?? "active" });
+export async function searchConversations(query: string, options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}) {
+  const params = new URLSearchParams({
+    q: query,
+    offset: String(options.offset ?? 0),
+    limit: String(options.limit ?? 50),
+    filter: options.filter ?? "active"
+  });
   if (options.groupId) params.set("groupId", options.groupId);
   const response = await apiFetch(`/api/conversations?${params.toString()}`);
-  return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
+  return (await response.json()) as ConversationPage;
 }
 export async function fetchAiModels() {
   const response = await apiFetch("/api/ai/models");
