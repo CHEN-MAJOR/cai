@@ -559,7 +559,8 @@ export async function chatRoutes(app: FastifyInstance) {
           modelConfig,
           {
             temperature: parsed.data.temperature,
-            maxTokens: parsed.data.maxTokens
+            maxTokens: parsed.data.maxTokens,
+            sessionId: `ses_${activeConversation.id}`
           },
           toolDefinitions,
           (call) => executeTool(call, toolContext),
@@ -598,7 +599,8 @@ export async function chatRoutes(app: FastifyInstance) {
       } else {
         for await (const chunk of streamAiResponse(context, modelConfig, {
           temperature: parsed.data.temperature,
-          maxTokens: parsed.data.maxTokens
+          maxTokens: parsed.data.maxTokens,
+          sessionId: `ses_${activeConversation.id}`
         }, controller.signal)) {
           if (chunk.type === "content") {
             assistantContent += chunk.delta;

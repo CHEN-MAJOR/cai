@@ -113,7 +113,11 @@ async function* streamWithoutTools(
   for await (const chunk of streamAiResponse(
     messages,
     modelConfig,
-    { temperature: options.temperature, maxTokens: options.maxTokens },
+    {
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      sessionId: options.sessionId
+    },
     signal
   )) {
     if (chunk.type === "content") {

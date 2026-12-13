@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ProxyAgent } from "undici";
 import { env } from "../../config/env.js";
 import type { AiModelConfig } from "./providers.js";
@@ -39,6 +40,8 @@ export interface AiStreamOptions {
   temperature?: number;
   maxTokens?: number;
   tools?: AiToolDefinition[];
+  /** 稳定会话 ID，用于 OpenCode Go 等要求 x-opencode-session 的网关。 */
+  sessionId?: string;
 }
 
 export type AiStreamChunk =
@@ -83,10 +86,7 @@ export async function testAiConnection(
       `${trimTrailingSlash(modelConfig.baseUrl)}/chat/completions`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${modelConfig.apiKey}`
-        },
+        headers: buildAiHeaders(modelConfig, `ses_test_${randomUUID()}`),
         body: JSON.stringify({
           model: modelConfig.model,
           messages: [{ role: "user", content: "ping" }],
@@ -176,10 +176,7 @@ async function* streamOpenAiCompatibleResponse(
       url,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${modelConfig.apiKey}`
-        },
+        headers: buildAiHeaders(modelConfig, options.sessionId),
         body: JSON.stringify(
           buildRequestBody(messages, modelConfig, options, includeUsage)
         ),
@@ -298,6 +295,32 @@ async function* streamOpenAiCompatibleResponse(
     }
   } finally {
     reader.releaseLock();
+  }
+}
+
+function buildAiHeaders(modelConfig: AiModelConfig, sessionId?: string) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${modelConfig.apiKey}`
+  };
+
+  // OpenCode Console/Go 要求稳定的会话标识，并建议使用客户端自己的 User-Agent。
+  if (isOpenCodeGateway(modelConfig.baseUrl)) {
+    headers["User-Agent"] = "cai/0.1.0";
+    if (sessionId) {
+      headers["x-opencode-session"] = sessionId;
+    }
+  }
+
+  return headers;
+}
+
+function isOpenCodeGateway(baseUrl: string) {
+  try {
+    const hostname = new URL(baseUrl).hostname;
+    return hostname === "opencode.ai" || hostname.endsWith(".opencode.ai");
+  } catch {
+    return false;
   }
 }
 
