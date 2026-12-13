@@ -7,14 +7,16 @@ import {
 } from "@lucide/vue";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
-const MarkdownContent = defineAsyncComponent(() => import("../components/MarkdownContent.vue"));
-import WorkspaceLibrary, { type CloudPromptLibraryItem, type PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
+import type { CloudPromptLibraryItem, PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import CommandPalette from "../components/CommandPalette.vue";
 import KnowledgeLibrary from "../components/KnowledgeLibrary.vue";
-import SciFiParticleField from "../components/SciFiParticleField.vue";
 import ShareDialog from "../components/ShareDialog.vue";
 import UsageDialog from "../components/UsageDialog.vue";
+
+const MarkdownContent = defineAsyncComponent(() => import("../components/MarkdownContent.vue"));
+const WorkspaceLibrary = defineAsyncComponent(() => import("../components/WorkspaceLibrary.vue"));
+const SciFiParticleField = defineAsyncComponent(() => import("../components/SciFiParticleField.vue"));
 import { useModalFocus } from "../composables/useModalFocus";
 import {
   BUILT_IN_VISUAL_PRESETS,
@@ -164,6 +166,7 @@ const motionLevel = ref<MotionLevel>(readStoredChoice("cai-motion", motionOption
 const visualMood = ref<VisualMood>(readStoredChoice("cai-visual-mood", visualMoodOptions, "cyber"));
 const softIntensity = ref(readStoredPercentage("cai-soft-intensity", 55));
 const particlesEnabled = ref(readStoredBoolean("cai-particles-enabled", true));
+const showParticleField = ref(false);
 const particleIntensity = ref(readStoredPercentage("cai-particle-intensity", 45));
 const customVisualPresets = ref<VisualPreset[]>(loadCustomVisualPresets());
 const presetName = ref("");
@@ -418,6 +421,16 @@ function showAuthNotice(message: string, isError = false) {
   }, 8000);
 }
 
+function scheduleParticleField() {
+  if (showParticleField.value || !particlesEnabled.value) return;
+  const activate = () => { showParticleField.value = true; };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(activate, { timeout: 2000 });
+  } else {
+    window.setTimeout(activate, 300);
+  }
+}
+
 function removeQueryParams(...keys: string[]) {
   const url = new URL(window.location.href);
   for (const key of keys) url.searchParams.delete(key);
@@ -426,6 +439,7 @@ function removeQueryParams(...keys: string[]) {
 
 onMounted(async () => {
   draft.value = readLocalPreference("cai-draft") || "";
+  scheduleParticleField();
   window.addEventListener("keydown", handleGlobalShortcut);
   window.addEventListener("storage", handlePreferenceStorageChange);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
@@ -448,6 +462,9 @@ watch(() => [chatStore.messages.length, chatStore.messages.at(-1)?.content], asy
   await nextTick();
   if (shouldAutoScroll.value) scrollToBottom(false);
   updateScrollState();
+});
+watch(particlesEnabled, (enabled) => {
+  if (enabled) scheduleParticleField();
 });
 watch(() => chatStore.activeConversationId, async () => {
   shouldAutoScroll.value = true;
@@ -1206,6 +1223,7 @@ async function confirmDelete() {
 
     <section class="chat-panel">
       <SciFiParticleField
+        v-if="showParticleField && particlesEnabled"
         :enabled="particlesEnabled"
         :intensity="particleIntensity"
         :motion-level="motionLevel"
