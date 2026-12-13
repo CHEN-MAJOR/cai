@@ -2,7 +2,6 @@
 import type {
   AiConnectionTestResult,
   AiModelOption,
-  AttachmentSummary,
   ChatMessage,
   ConversationGroup,
   ConversationSummary,
@@ -50,6 +49,7 @@ import {
 } from "@lucide/vue";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
+import { useComposerAttachments } from "../composables/useComposerAttachments";
 import type { CloudPromptLibraryItem, PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import AttachmentPreview from "../components/AttachmentPreview.vue";
@@ -76,14 +76,12 @@ import {
 import {
   createGroup,
   createPrompt,
-  deleteAttachment,
   deleteGroup,
   deletePrompt,
   fetchGroups,
   fetchPrompts,
   updateGroup,
   updatePrompt,
-  uploadAttachment,
   fetchCurrentUser,
   verifyEmail,
   searchConversations,
@@ -205,9 +203,16 @@ const isBulkBusy = ref(false);
 const bulkGroupId = ref("");
 const isDeleting = ref(false);
 const deleteError = ref("");
-const attachments = ref<AttachmentSummary[]>([]);
-const isUploading = ref(false);
-const uploadProgress = ref(0);
+const {
+  attachments,
+  isUploading,
+  uploadProgress,
+  attachFile,
+  handlePaste,
+  removeAttachment,
+  clearAttachments,
+  isImageAttachment
+} = useComposerAttachments(() => chatStore.isStreaming);
 const editingMessageId = ref<string | null>(null);
 const groups = ref<ConversationGroup[]>([]);
 const cloudPrompts = ref<PromptTemplate[]>([]);
@@ -887,7 +892,7 @@ async function submitMessage(options: { regenerateFromMessageId?: string } = {})
   removeLocalPreference("cai-draft");
   resizeComposer();
   const pendingAttachments = attachments.value;
-  attachments.value = [];
+  clearAttachments();
   const replaceFromMessageId = editingMessageId.value ?? undefined;
   editingMessageId.value = null;
   await chatStore.sendMessage(content, { attachments: pendingAttachments, replaceFromMessageId, ...options });
@@ -914,78 +919,6 @@ function usePrompt(value: string) {
   draft.value = value;
   resizeComposer();
   void nextTick(() => composerInput.value?.focus());
-}
-const documentExtensions = [".txt", ".md", ".csv", ".json", ".log", ".pdf", ".docx", ".xlsx"];
-const imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
-
-function isImageAttachment(file: AttachmentSummary) {
-  return file.mimeType.startsWith("image/");
-}
-
-function normalizePastedImage(file: File) {
-  if (/\.[a-z0-9]{2,5}$/i.test(file.name)) return file;
-  const subtype = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
-  return new File([file], `pasted-image.${subtype}`, { type: file.type || "image/png" });
-}
-
-async function uploadSelectedFile(file: File) {
-  const name = file.name.toLowerCase();
-  const isImage = file.type.startsWith("image/") || imageExtensions.some((extension) => name.endsWith(extension));
-  if (file.size > 10 * 1024 * 1024) {
-    window.alert("单个文件最大支持 10 MB。");
-    return;
-  }
-  if (isImage && file.size > 8 * 1024 * 1024) {
-    window.alert("单张图片最大支持 8 MB。");
-    return;
-  }
-  if (isImage && attachments.value.filter(isImageAttachment).length >= 4) {
-    window.alert("一次最多附带 4 张图片。");
-    return;
-  }
-  if (!isImage && !documentExtensions.some((extension) => name.endsWith(extension))) {
-    window.alert("支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。");
-    return;
-  }
-  isUploading.value = true;
-  uploadProgress.value = 0;
-  try {
-    attachments.value.push(await uploadAttachment(file, (value) => (uploadProgress.value = value)));
-  } catch (error) {
-    window.alert(error instanceof Error ? error.message : "文件上传失败。");
-  } finally {
-    isUploading.value = false;
-  }
-}
-
-async function attachFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  try {
-    await uploadSelectedFile(file);
-  } finally {
-    input.value = "";
-  }
-}
-
-function handlePaste(event: ClipboardEvent) {
-  if (chatStore.isStreaming) return;
-  const images = Array.from(event.clipboardData?.items ?? [])
-    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
-    .map((item) => item.getAsFile())
-    .filter((file): file is File => Boolean(file));
-  if (!images.length) return;
-  event.preventDefault();
-  void (async () => {
-    for (const image of images) {
-      await uploadSelectedFile(normalizePastedImage(image));
-    }
-  })();
-}
-async function removeAttachment(file: AttachmentSummary) {
-  await deleteAttachment(file.id);
-  attachments.value = attachments.value.filter((item) => item.id !== file.id);
 }
 async function exportConversation() {
   if (isExportingConversation.value || chatStore.isStreaming) return;
