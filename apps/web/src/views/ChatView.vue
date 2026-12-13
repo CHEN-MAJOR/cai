@@ -5,9 +5,9 @@ import {
   MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
   Settings2, Share2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
 } from "@lucide/vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
-import MarkdownContent from "../components/MarkdownContent.vue";
+const MarkdownContent = defineAsyncComponent(() => import("../components/MarkdownContent.vue"));
 import WorkspaceLibrary, { type CloudPromptLibraryItem, type PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import CommandPalette from "../components/CommandPalette.vue";
@@ -1148,7 +1148,6 @@ async function confirmDelete() {
         <span class="sidebar-hud-grid" />
         <span class="sidebar-hud-rail rail-a" />
         <span class="sidebar-hud-rail rail-b" />
-        <span class="sidebar-hud-scan" />
         <span class="sidebar-hud-node node-a" />
         <span class="sidebar-hud-node node-b" />
         <span class="sidebar-hud-node node-c" />
@@ -1217,7 +1216,6 @@ async function confirmDelete() {
       <div class="chat-hud" aria-hidden="true">
         <span class="chat-hud-rail rail-top" />
         <span class="chat-hud-rail rail-right" />
-        <span class="chat-hud-scan" />
         <span class="chat-hud-node node-one" />
         <span class="chat-hud-node node-two" />
         <span class="chat-hud-node node-three" />

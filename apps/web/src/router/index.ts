@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
-import ChatView from "../views/ChatView.vue";
-import SharedConversationView from "../views/SharedConversationView.vue";
+
+const ChatView = () => import("../views/ChatView.vue");
+const SharedConversationView = () => import("../views/SharedConversationView.vue");
 
 export const router = createRouter({
   history: createWebHistory(),

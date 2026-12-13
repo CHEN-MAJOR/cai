@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, Bot, Link2, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from "@lucide/vue";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import MarkdownContent from "../components/MarkdownContent.vue";
+const MarkdownContent = defineAsyncComponent(() => import("../components/MarkdownContent.vue"));
 import { fetchSharedConversation, type SharedConversationPayload } from "../services/api";
 import "./shared-conversation.scss";
 
