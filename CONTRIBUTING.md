@@ -27,6 +27,7 @@ npm run lint
 npm run format:check
 npm run typecheck
 npm test
+npm run test:coverage
 npm run build
 ```
 

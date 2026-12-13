@@ -12,7 +12,7 @@
     "dev:web": "npm run dev -w @cai/web",
     "dev:worker": "npm run dev:worker -w @cai/api",
     "build": "npm run build -w @cai/shared && npm run build -w @cai/api && npm run build -w @cai/web",
-    "test": "npm run test -w @cai/api && npm run test -w @cai/web",
+    "test": "npm run test -w @cai/api && npm run test -w @cai/web && npm run test:unit -w @cai/web",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install chromium",
     "prisma:generate": "npm run prisma:generate -w @cai/api",
@@ -28,7 +28,9 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "npm run typecheck -w @cai/shared && npm run typecheck -w @cai/api && npm run typecheck -w @cai/web"
+    "typecheck": "npm run typecheck -w @cai/shared && npm run typecheck -w @cai/api && npm run typecheck -w @cai/web",
+    "test:unit": "npm run test:unit -w @cai/web",
+    "test:coverage": "npm run test:unit:coverage -w @cai/web"
   },
   "engines": {
     "node": ">=20.19.0",
@@ -37,14 +39,18 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vue/test-utils": "^2.6.0",
     "concurrently": "^9.2.0",
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.13.0",
     "globals": "^17.15.0",
+    "jsdom": "^31.2.0",
     "prettier": "^3.10.2",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
     "vue-eslint-parser": "^10.5.1"
   },
   "packageManager": "npm@10.9.9"

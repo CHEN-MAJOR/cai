@@ -9,7 +9,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/node_modules/**",
       "**/uploads/**",
-      "coverage/**",
+      "**/coverage/**",
       "playwright-report/**",
       "test-results/**",
       "blob-report/**",
