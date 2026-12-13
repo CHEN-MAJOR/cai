@@ -459,6 +459,7 @@ CI 配置：
 ## 文档索引
 
 - [文档目录](docs/README.md)
+- [架构说明](docs/architecture.md)
 - [生产部署](docs/deployment.md)
 - [第三方登录](docs/oauth.md)
 - [模型配置与供应商兼容](docs/model-setup.md)

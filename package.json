@@ -31,7 +31,8 @@
     "typecheck": "npm run typecheck -w @cai/shared && npm run typecheck -w @cai/api && npm run typecheck -w @cai/web",
     "test:unit": "npm run test:unit -w @cai/web",
     "test:coverage": "npm run test:unit:coverage -w @cai/web",
-    "audit": "audit-ci --config audit-ci.jsonc"
+    "audit": "audit-ci --config audit-ci.jsonc",
+    "size": "node scripts/check-bundle-size.mjs"
   },
   "engines": {
     "node": ">=20.19.0",

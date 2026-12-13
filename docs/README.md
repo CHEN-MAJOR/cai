@@ -1,6 +1,7 @@
 # CAI 文档
 
 - [项目说明](../README.md)：功能、快速开始、模型、知识库、联网、Agent、安全和路线图
+- [架构说明](architecture.md)：前端分层、后端模块、聊天/附件/分享链路、安全模型和工程门禁
 - [生产部署](deployment.md)：Docker Compose、Nginx/HTTPS、发布回滚、Redis、监控、备份
 - [第三方登录](oauth.md)：GitHub / Google OAuth 配置、账号绑定规则和安全措施
 - [模型配置](model-setup.md)：各供应商接入、模型参数、Embedding、连接测试和代理
