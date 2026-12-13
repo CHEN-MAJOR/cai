@@ -30,7 +30,8 @@
     "format:check": "prettier --check .",
     "typecheck": "npm run typecheck -w @cai/shared && npm run typecheck -w @cai/api && npm run typecheck -w @cai/web",
     "test:unit": "npm run test:unit -w @cai/web",
-    "test:coverage": "npm run test:unit:coverage -w @cai/web"
+    "test:coverage": "npm run test:unit:coverage -w @cai/web",
+    "audit": "audit-ci --config audit-ci.jsonc"
   },
   "engines": {
     "node": ">=20.19.0",
@@ -41,6 +42,7 @@
     "@playwright/test": "^1.65.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
+    "audit-ci": "^7.1.1",
     "concurrently": "^9.2.0",
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.13.0",

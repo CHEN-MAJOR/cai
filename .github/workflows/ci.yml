@@ -52,6 +52,7 @@ jobs:
           -e "CREATE DATABASE IF NOT EXISTS cai_shadow;"
 
       - run: npm ci
+      - run: npm run audit
       - run: npm run prisma:generate
       - run: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
       - run: npm run lint

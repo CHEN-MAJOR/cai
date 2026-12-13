@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+  "high": true,
+  "critical": true,
+  "skip-dev": true,
+  "show-not-found": false,
+  "allowlist": ["GHSA-7589-6fvf-x4pw", "GHSA-ggr8-5vv4-36mx"]
+}

@@ -23,6 +23,7 @@ npm run dev
 Run these before opening a pull request:
 
 ```bash
+npm run audit
 npm run lint
 npm run format:check
 npm run typecheck
