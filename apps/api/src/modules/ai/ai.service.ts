@@ -86,9 +86,7 @@ export async function* streamAiResponse(
   yield* streamOpenAiCompatibleResponse(messages, modelConfig, options, signal);
 }
 
-export async function testAiConnection(
-  modelConfig: AiModelConfig
-): Promise<AiConnectionTestResult> {
+export async function testAiConnection(modelConfig: AiModelConfig): Promise<AiConnectionTestResult> {
   if (modelConfig.kind === "mock") {
     return { ok: true, latencyMs: 0, message: "本地模拟模型可用" };
   }
@@ -96,23 +94,18 @@ export async function testAiConnection(
   const startedAt = Date.now();
 
   try {
-    const response = await fetch(
-      `${trimTrailingSlash(modelConfig.baseUrl)}/chat/completions`,
-      {
-        method: "POST",
-        headers: buildAiHeaders(modelConfig, `ses_test_${randomUUID()}`),
-        body: JSON.stringify({
-          model: modelConfig.model,
-          messages: [{ role: "user", content: "ping" }],
-          max_tokens: 16,
-          stream: false
-        }),
-        dispatcher: getProxyDispatcher(),
-        signal: AbortSignal.timeout(
-          Math.min(env.AI_REQUEST_TIMEOUT_MS, 20_000)
-        )
-      } as RequestInit & { dispatcher?: ProxyAgent }
-    );
+    const response = await fetch(`${trimTrailingSlash(modelConfig.baseUrl)}/chat/completions`, {
+      method: "POST",
+      headers: buildAiHeaders(modelConfig, `ses_test_${randomUUID()}`),
+      body: JSON.stringify({
+        model: modelConfig.model,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 16,
+        stream: false
+      }),
+      dispatcher: getProxyDispatcher(),
+      signal: AbortSignal.timeout(Math.min(env.AI_REQUEST_TIMEOUT_MS, 20_000))
+    } as RequestInit & { dispatcher?: ProxyAgent });
     const latencyMs = Date.now() - startedAt;
 
     if (!response.ok) {
@@ -139,15 +132,9 @@ export async function testAiConnection(
   }
 }
 
-async function* streamMockResponse(
-  messages: AiChatMessage[],
-  signal?: AbortSignal
-): AsyncGenerator<AiStreamChunk> {
-  const latestUserMessage = aiContentText(
-    [...messages].reverse().find((message) => message.role === "user")?.content
-  );
-  const reasoning =
-    "这是本地 mock 模型的思考过程：先理解用户问题，再整理一段清晰、直接的回答。";
+async function* streamMockResponse(messages: AiChatMessage[], signal?: AbortSignal): AsyncGenerator<AiStreamChunk> {
+  const latestUserMessage = aiContentText([...messages].reverse().find((message) => message.role === "user")?.content);
+  const reasoning = "这是本地 mock 模型的思考过程：先理解用户问题，再整理一段清晰、直接的回答。";
   const text = `已收到你的问题：${latestUserMessage}\n\n这是本地 mock 模型返回的流式内容。`;
 
   for (const chunk of splitChunks(reasoning)) {
@@ -162,10 +149,7 @@ async function* streamMockResponse(
     yield { type: "content", delta: chunk };
   }
 
-  const promptChars = messages.reduce(
-    (total, message) => total + aiContentText(message.content).length,
-    0
-  );
+  const promptChars = messages.reduce((total, message) => total + aiContentText(message.content).length, 0);
   const promptTokens = Math.max(1, Math.ceil(promptChars / 4));
   const completionTokens = Math.max(1, Math.ceil(text.length / 4));
   yield {
@@ -191,9 +175,7 @@ async function* streamOpenAiCompatibleResponse(
       {
         method: "POST",
         headers: buildAiHeaders(modelConfig, options.sessionId),
-        body: JSON.stringify(
-          buildRequestBody(messages, modelConfig, options, includeUsage)
-        ),
+        body: JSON.stringify(buildRequestBody(messages, modelConfig, options, includeUsage)),
         dispatcher: getProxyDispatcher()
       },
       signal
@@ -207,27 +189,20 @@ async function* streamOpenAiCompatibleResponse(
     if (/stream_options|include_usage/i.test(errorText)) {
       response = await request(false);
     } else {
-      throw new Error(
-        `${modelConfig.providerLabel} 请求失败：${response.status} ${truncate(errorText, 500)}`
-      );
+      throw new Error(`${modelConfig.providerLabel} 请求失败：${response.status} ${truncate(errorText, 500)}`);
     }
   }
 
   if (!response.ok || !response.body) {
     const message = await response.text();
-    throw new Error(
-      `${modelConfig.providerLabel} 请求失败：${response.status} ${truncate(message, 500)}`
-    );
+    throw new Error(`${modelConfig.providerLabel} 请求失败：${response.status} ${truncate(message, 500)}`);
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let finished = false;
-  const toolCalls = new Map<
-    number,
-    { id: string; name: string; arguments: string }
-  >();
+  const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
 
   const collectToolCalls = (chunk: ReturnType<typeof readChunk>) => {
     for (const call of chunk.toolCalls ?? []) {
@@ -356,9 +331,7 @@ function buildRequestBody(
   const isReasoningModel = modelConfig.model.includes("reasoner");
   const temperature = options.temperature ?? 0.7;
   const maxTokens =
-    options.maxTokens && options.maxTokens > 0
-      ? Math.min(Math.round(options.maxTokens), 100_000)
-      : undefined;
+    options.maxTokens && options.maxTokens > 0 ? Math.min(Math.round(options.maxTokens), 100_000) : undefined;
 
   return {
     model: modelConfig.model,
@@ -366,9 +339,7 @@ function buildRequestBody(
     stream: true,
     ...(isReasoningModel ? {} : { temperature }),
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
-    ...(options.tools?.length && !isReasoningModel
-      ? { tools: options.tools, tool_choice: "auto" }
-      : {}),
+    ...(options.tools?.length && !isReasoningModel ? { tools: options.tools, tool_choice: "auto" } : {}),
     ...(includeUsage ? { stream_options: { include_usage: true } } : {})
   };
 }
@@ -442,14 +413,10 @@ function readChunk(data: string) {
   }
 }
 
-function readContent(
-  content: string | Array<string | { text?: string }> | undefined
-) {
+function readContent(content: string | Array<string | { text?: string }> | undefined) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === "string" ? part : part?.text ?? ""))
-      .join("");
+    return content.map((part) => (typeof part === "string" ? part : (part?.text ?? ""))).join("");
   }
   return "";
 }
@@ -470,14 +437,10 @@ function readUsage(
   if (!usage) return undefined;
 
   const promptTokens = toTokenNumber(usage.prompt_tokens ?? usage.promptTokens);
-  const completionTokens = toTokenNumber(
-    usage.completion_tokens ?? usage.completionTokens
-  );
+  const completionTokens = toTokenNumber(usage.completion_tokens ?? usage.completionTokens);
   const totalTokens =
     toTokenNumber(usage.total_tokens ?? usage.totalTokens) ??
-    (promptTokens != null || completionTokens != null
-      ? (promptTokens ?? 0) + (completionTokens ?? 0)
-      : null);
+    (promptTokens != null || completionTokens != null ? (promptTokens ?? 0) + (completionTokens ?? 0) : null);
 
   if (promptTokens == null && completionTokens == null && totalTokens == null) {
     return undefined;
@@ -487,24 +450,16 @@ function readUsage(
 }
 
 function toTokenNumber(value: unknown) {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(0, Math.round(value))
-    : null;
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.round(value)) : null;
 }
 
-async function fetchWithRetry(
-  url: string,
-  init: RequestInit & { dispatcher?: ProxyAgent },
-  outerSignal?: AbortSignal
-) {
+async function fetchWithRetry(url: string, init: RequestInit & { dispatcher?: ProxyAgent }, outerSignal?: AbortSignal) {
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= env.AI_MAX_RETRIES; attempt += 1) {
     outerSignal?.throwIfAborted();
     const timeoutSignal = AbortSignal.timeout(env.AI_REQUEST_TIMEOUT_MS);
-    const signal = outerSignal
-      ? AbortSignal.any([outerSignal, timeoutSignal])
-      : timeoutSignal;
+    const signal = outerSignal ? AbortSignal.any([outerSignal, timeoutSignal]) : timeoutSignal;
 
     try {
       const response = await fetch(url, { ...init, signal });
@@ -526,9 +481,7 @@ async function fetchWithRetry(
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("AI provider request failed after retries");
+  throw lastError instanceof Error ? lastError : new Error("AI provider request failed after retries");
 }
 
 function isRetryableStatus(status: number) {
@@ -541,10 +494,7 @@ function retryDelay(attempt: number) {
 
 function getProxyDispatcher() {
   const proxyUrl =
-    process.env.HTTPS_PROXY ??
-    process.env.HTTP_PROXY ??
-    process.env.https_proxy ??
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy;
 
   if (!proxyUrl) {
     return undefined;

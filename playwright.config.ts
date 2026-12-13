@@ -34,7 +34,8 @@ export default defineConfig({
       }
     },
     {
-      command: "npx cross-env VITE_API_BASE_URL=http://127.0.0.1:4100 npm run dev -w @cai/web -- --port 5174 --strictPort",
+      command:
+        "npx cross-env VITE_API_BASE_URL=http://127.0.0.1:4100 npm run dev -w @cai/web -- --port 5174 --strictPort",
       url: "http://127.0.0.1:5174",
       reuseExistingServer: false,
       timeout: 120_000

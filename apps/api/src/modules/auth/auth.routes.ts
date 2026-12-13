@@ -40,7 +40,12 @@ import { consumeAuthToken, createAuthToken } from "./auth-tokens.js";
 
 const scrypt = promisify(scryptCallback);
 
-const emailSchema = z.string().trim().email().max(191).transform((value) => value.toLowerCase());
+const emailSchema = z
+  .string()
+  .trim()
+  .email()
+  .max(191)
+  .transform((value) => value.toLowerCase());
 const passwordSchema = z.string().min(10).max(128);
 const registerSchema = z.object({
   email: emailSchema,
@@ -185,9 +190,7 @@ export async function authRoutes(app: FastifyInstance) {
             where: { id: user.id },
             data: {
               failedLoginAttempts: shouldLock ? 0 : attempts,
-              lockedUntil: shouldLock
-                ? new Date(Date.now() + env.AUTH_LOCK_MINUTES * 60 * 1000)
-                : user.lockedUntil
+              lockedUntil: shouldLock ? new Date(Date.now() + env.AUTH_LOCK_MINUTES * 60 * 1000) : user.lockedUntil
             }
           });
           await recordAuthEvent(request, {
@@ -300,7 +303,7 @@ export async function authRoutes(app: FastifyInstance) {
         return reply.code(503).send({ error: "GitHub 登录尚未配置。" });
       }
       const parsed = oauthStartQuery.safeParse(request.query);
-      const mode = parsed.success ? parsed.data.mode ?? "login" : "login";
+      const mode = parsed.success ? (parsed.data.mode ?? "login") : "login";
 
       if (mode === "link") {
         const session = await findSession(request);
@@ -355,12 +358,7 @@ export async function authRoutes(app: FastifyInstance) {
         });
         return redirectOAuth(reply, "github", "error", "GitHub 授权已取消或失败。");
       }
-      if (
-        !parsed.data.code ||
-        !parsed.data.state ||
-        !stateCookie ||
-        !safeEqual(stateCookie, parsed.data.state)
-      ) {
+      if (!parsed.data.code || !parsed.data.state || !stateCookie || !safeEqual(stateCookie, parsed.data.state)) {
         await recordAuthEvent(request, {
           event: "oauth_error",
           success: false,
@@ -389,7 +387,12 @@ export async function authRoutes(app: FastifyInstance) {
           success: false,
           metadata: { provider: "github", reason: "email_unavailable" }
         });
-        return redirectOAuth(reply, "github", "error", "GitHub 账号没有可用的验证邮箱。请在 GitHub 中设置公开邮箱，或为 GitHub App 开启 Email addresses 读取权限。");
+        return redirectOAuth(
+          reply,
+          "github",
+          "error",
+          "GitHub 账号没有可用的验证邮箱。请在 GitHub 中设置公开邮箱，或为 GitHub App 开启 Email addresses 读取权限。"
+        );
       }
 
       return completeOAuthLogin(request, reply, "github", { ...identity, email: identity.email }, linkUserId);
@@ -404,7 +407,7 @@ export async function authRoutes(app: FastifyInstance) {
         return reply.code(503).send({ error: "Google 登录尚未配置。" });
       }
       const parsed = oauthStartQuery.safeParse(request.query);
-      const mode = parsed.success ? parsed.data.mode ?? "login" : "login";
+      const mode = parsed.success ? (parsed.data.mode ?? "login") : "login";
 
       if (mode === "link") {
         const session = await findSession(request);
@@ -459,12 +462,7 @@ export async function authRoutes(app: FastifyInstance) {
         });
         return redirectOAuth(reply, "google", "error", "Google 授权已取消或失败。");
       }
-      if (
-        !parsed.data.code ||
-        !parsed.data.state ||
-        !stateCookie ||
-        !safeEqual(stateCookie, parsed.data.state)
-      ) {
+      if (!parsed.data.code || !parsed.data.state || !stateCookie || !safeEqual(stateCookie, parsed.data.state)) {
         await recordAuthEvent(request, {
           event: "oauth_error",
           success: false,
@@ -572,10 +570,9 @@ export async function authRoutes(app: FastifyInstance) {
       if (user) {
         const token = await createAuthToken(user.id, "password_reset", PASSWORD_RESET_TTL_MS);
         devToken = token;
-        await enqueueEmail(
-          { kind: "reset", email: user.email!, name: user.name, token },
-          request.log
-        ).catch(() => undefined);
+        await enqueueEmail({ kind: "reset", email: user.email!, name: user.name, token }, request.log).catch(
+          () => undefined
+        );
       }
       await recordAuthEvent(request, {
         event: "password_reset_request",
@@ -711,7 +708,11 @@ export async function authRoutes(app: FastifyInstance) {
   app.delete("/auth/sessions/:id", async (request, reply) => {
     const session = await requireSession(request, reply);
     if (!session) return;
-    const id = z.string().min(1).max(191).safeParse((request.params as { id?: string }).id);
+    const id = z
+      .string()
+      .min(1)
+      .max(191)
+      .safeParse((request.params as { id?: string }).id);
     if (!id.success) return reply.code(400).send({ error: "会话参数无效。" });
 
     const removed = await prisma.userSession.deleteMany({
@@ -931,10 +932,7 @@ export async function authRoutes(app: FastifyInstance) {
       if (!body.success) {
         return reply.code(400).send({ error: "请输入当前密码并输入 DELETE 确认。" });
       }
-      if (
-        !session.user.passwordHash ||
-        !(await verifyPassword(body.data.password, session.user.passwordHash))
-      ) {
+      if (!session.user.passwordHash || !(await verifyPassword(body.data.password, session.user.passwordHash))) {
         await recordAuthEvent(request, {
           event: "account_deleted",
           success: false,
@@ -1213,10 +1211,7 @@ async function issueVerificationEmail(
 ) {
   if (!user.email) return { sent: false, token: undefined };
   const token = await createAuthToken(user.id, "email_verify", EMAIL_VERIFICATION_TTL_MS);
-  const sending = enqueueEmail(
-    { kind: "verify", email: user.email, name: user.name, token },
-    logger
-  )
+  const sending = enqueueEmail({ kind: "verify", email: user.email, name: user.name, token }, logger)
     .then(() => mailConfigured())
     .catch(() => false);
   if (!waitForSend) {

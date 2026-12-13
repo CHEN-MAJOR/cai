@@ -1,4 +1,12 @@
-import type { ChatMessage, ChatRole, ChatStreamEvent, ConversationSummary, KnowledgeCitation, ToolCallTrace, WebCitation } from "@cai/shared";
+import type {
+  ChatMessage,
+  ChatRole,
+  ChatStreamEvent,
+  ConversationSummary,
+  KnowledgeCitation,
+  ToolCallTrace,
+  WebCitation
+} from "@cai/shared";
 import type { Attachment, Conversation, Message, MessageRole, Prisma } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -34,26 +42,29 @@ const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   groupId: z.string().min(1).max(191).nullable().optional()
 });
-const updateConversationSchema = z.object({
-  title: z.string().trim().min(1).max(120).optional(),
-  isFavorite: z.boolean().optional(),
-  isArchived: z.boolean().optional(),
-  groupId: z.string().min(1).max(191).nullable().optional(),
-  aiProvider: z.string().min(1).max(40).optional(),
-  aiModel: z.string().min(1).max(120).optional(),
-  knowledgeBaseId: z.string().min(1).max(191).nullable().optional()
-}).refine((value) => Object.keys(value).length > 0);
+const updateConversationSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    isFavorite: z.boolean().optional(),
+    isArchived: z.boolean().optional(),
+    groupId: z.string().min(1).max(191).nullable().optional(),
+    aiProvider: z.string().min(1).max(40).optional(),
+    aiModel: z.string().min(1).max(120).optional(),
+    knowledgeBaseId: z.string().min(1).max(191).nullable().optional()
+  })
+  .refine((value) => Object.keys(value).length > 0);
 const bulkConversationIdsSchema = z.object({
   ids: z.array(z.string().min(1).max(191)).min(1).max(200)
 });
-const bulkUpdateConversationsSchema = bulkConversationIdsSchema.extend({
-  isFavorite: z.boolean().optional(),
-  isArchived: z.boolean().optional(),
-  groupId: z.string().min(1).max(191).nullable().optional()
-}).refine(
-  (value) => value.isFavorite !== undefined || value.isArchived !== undefined || value.groupId !== undefined,
-  { message: "没有需要更新的字段。" }
-);
+const bulkUpdateConversationsSchema = bulkConversationIdsSchema
+  .extend({
+    isFavorite: z.boolean().optional(),
+    isArchived: z.boolean().optional(),
+    groupId: z.string().min(1).max(191).nullable().optional()
+  })
+  .refine((value) => value.isFavorite !== undefined || value.isArchived !== undefined || value.groupId !== undefined, {
+    message: "没有需要更新的字段。"
+  });
 const shareCreateSchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).nullable().optional()
 });
@@ -96,10 +107,7 @@ export async function chatRoutes(app: FastifyInstance) {
       ...(groupId ? { groupId } : {}),
       ...(keyword
         ? {
-            OR: [
-              { title: { contains: keyword } },
-              { messages: { some: { content: { contains: keyword } } } }
-            ]
+            OR: [{ title: { contains: keyword } }, { messages: { some: { content: { contains: keyword } } } }]
           }
         : {})
     };
@@ -264,103 +272,118 @@ export async function chatRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  app.get("/public/shares/:token/attachments/:attachmentId/content", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (request, reply) => {
-    const params = z.object({
-      token: z.string().min(20).max(200),
-      attachmentId: z.string().min(1).max(191)
-    }).safeParse(request.params);
-    if (!params.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+  app.get(
+    "/public/shares/:token/attachments/:attachmentId/content",
+    { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const params = z
+        .object({
+          token: z.string().min(20).max(200),
+          attachmentId: z.string().min(1).max(191)
+        })
+        .safeParse(request.params);
+      if (!params.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
 
-    const share = await prisma.conversationShare.findFirst({
-      where: {
-        tokenHash: hashShareToken(params.data.token),
-        revokedAt: null,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
-      },
-      select: { conversationId: true }
-    });
-    if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+      const share = await prisma.conversationShare.findFirst({
+        where: {
+          tokenHash: hashShareToken(params.data.token),
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+        },
+        select: { conversationId: true }
+      });
+      if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
 
-    const attachment = await prisma.attachment.findFirst({
-      where: {
-        id: params.data.attachmentId,
-        mimeType: { startsWith: "image/" },
-        message: { is: { conversationId: share.conversationId } }
-      },
-      select: { name: true, mimeType: true, storagePath: true }
-    });
-    if (!attachment) return reply.code(404).send({ error: "图片不存在。" });
+      const attachment = await prisma.attachment.findFirst({
+        where: {
+          id: params.data.attachmentId,
+          mimeType: { startsWith: "image/" },
+          message: { is: { conversationId: share.conversationId } }
+        },
+        select: { name: true, mimeType: true, storagePath: true }
+      });
+      if (!attachment) return reply.code(404).send({ error: "图片不存在。" });
 
-    const buffer = await getStoredFile(attachment.storagePath).catch(() => null);
-    if (!buffer) return reply.code(404).send({ error: "图片文件不存在。" });
+      const buffer = await getStoredFile(attachment.storagePath).catch(() => null);
+      if (!buffer) return reply.code(404).send({ error: "图片文件不存在。" });
 
-    reply.header("Content-Type", attachment.mimeType);
-    reply.header("Cache-Control", "no-store");
-    reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.name)}`);
-    return reply.send(buffer);
-  });
+      reply.header("Content-Type", attachment.mimeType);
+      reply.header("Cache-Control", "no-store");
+      reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.name)}`);
+      return reply.send(buffer);
+    }
+  );
 
-  app.get("/public/shares/:token", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
-    const parsed = shareTokenParams.safeParse(request.params);
-    if (!parsed.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
-    const share = await prisma.conversationShare.findFirst({
-      where: {
-        tokenHash: hashShareToken(parsed.data.token),
-        revokedAt: null,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
-      },
-      select: {
-        createdAt: true,
-        expiresAt: true,
-        conversation: {
-          select: {
-            title: true,
-            createdAt: true,
-            updatedAt: true,
-            messages: {
-              orderBy: { createdAt: "asc" },
-              select: {
-                id: true,
-                parentMessageId: true,
-                variantIndex: true,
-                createdAt: true,
-                role: true,
-                content: true,
-                citations: true,
-                webCitations: true,
-                attachments: { select: { id: true, name: true, mimeType: true, size: true } }
+  app.get(
+    "/public/shares/:token",
+    { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const parsed = shareTokenParams.safeParse(request.params);
+      if (!parsed.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+      const share = await prisma.conversationShare.findFirst({
+        where: {
+          tokenHash: hashShareToken(parsed.data.token),
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+        },
+        select: {
+          createdAt: true,
+          expiresAt: true,
+          conversation: {
+            select: {
+              title: true,
+              createdAt: true,
+              updatedAt: true,
+              messages: {
+                orderBy: { createdAt: "asc" },
+                select: {
+                  id: true,
+                  parentMessageId: true,
+                  variantIndex: true,
+                  createdAt: true,
+                  role: true,
+                  content: true,
+                  citations: true,
+                  webCitations: true,
+                  attachments: { select: { id: true, name: true, mimeType: true, size: true } }
+                }
               }
             }
           }
         }
-      }
-    });
-    if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
-    reply.header("cache-control", "no-store");
-    const messages = buildSharedMessagePath(share.conversation.messages)
-      .filter((message) => message.role !== "ASSISTANT" || message.content.trim())
-      .map((message) => ({
-        role: mapRole(message.role),
-        content: message.content,
-        createdAt: message.createdAt.toISOString(),
-        citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
-        webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
-        attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size }))
-      }));
-    return {
-      share: {
-        title: share.conversation.title,
-        createdAt: share.createdAt.toISOString(),
-        expiresAt: share.expiresAt?.toISOString() ?? null
-      },
-      conversation: {
-        title: share.conversation.title,
-        createdAt: share.conversation.createdAt.toISOString(),
-        updatedAt: share.conversation.updatedAt.toISOString()
-      },
-      messages
-    };
-  });
+      });
+      if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+      reply.header("cache-control", "no-store");
+      const messages = buildSharedMessagePath(share.conversation.messages)
+        .filter((message) => message.role !== "ASSISTANT" || message.content.trim())
+        .map((message) => ({
+          role: mapRole(message.role),
+          content: message.content,
+          createdAt: message.createdAt.toISOString(),
+          citations: Array.isArray(message.citations) ? (message.citations as unknown as KnowledgeCitation[]) : [],
+          webCitations: Array.isArray(message.webCitations) ? (message.webCitations as unknown as WebCitation[]) : [],
+          attachments: message.attachments.map((file) => ({
+            id: file.id,
+            name: file.name,
+            mimeType: file.mimeType,
+            size: file.size
+          }))
+        }));
+      return {
+        share: {
+          title: share.conversation.title,
+          createdAt: share.createdAt.toISOString(),
+          expiresAt: share.expiresAt?.toISOString() ?? null
+        },
+        conversation: {
+          title: share.conversation.title,
+          createdAt: share.conversation.createdAt.toISOString(),
+          updatedAt: share.conversation.updatedAt.toISOString()
+        },
+        messages
+      };
+    }
+  );
 
   app.post("/conversations", async (request, reply) => {
     const user = await resolveUser(request);
@@ -399,10 +422,7 @@ export async function chatRoutes(app: FastifyInstance) {
         conversationId: conversation.id,
         ...(cursor
           ? {
-              OR: [
-                { createdAt: { lt: cursor.createdAt } },
-                { createdAt: cursor.createdAt, id: { lt: cursor.id } }
-              ]
+              OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }]
             }
           : {})
       },
@@ -415,7 +435,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return {
       messages: messages.map(mapMessage),
       hasMore,
-      nextCursor: hasMore ? messages[0]?.id ?? null : null
+      nextCursor: hasMore ? (messages[0]?.id ?? null) : null
     };
   });
 
@@ -450,7 +470,8 @@ export async function chatRoutes(app: FastifyInstance) {
       }
     }
     const updated = await prisma.conversation.updateMany({
-      where: { id: params.data.id, userId: user.id }, data: updateData
+      where: { id: params.data.id, userId: user.id },
+      data: updateData
     });
     if (!updated.count) return reply.code(404).send({ error: "会话不存在。" });
     const conversation = await prisma.conversation.findUniqueOrThrow({ where: { id: params.data.id } });
@@ -489,9 +510,8 @@ export async function chatRoutes(app: FastifyInstance) {
       throw error;
     }
 
-    const knowledgeBaseId = parsed.data.knowledgeBaseId === undefined
-      ? conversation.knowledgeBaseId
-      : parsed.data.knowledgeBaseId;
+    const knowledgeBaseId =
+      parsed.data.knowledgeBaseId === undefined ? conversation.knowledgeBaseId : parsed.data.knowledgeBaseId;
     if (knowledgeBaseId && !(await ownsKnowledgeBase(user.id, knowledgeBaseId))) {
       return reply.code(400).send({ error: "知识库不存在。" });
     }
@@ -529,13 +549,18 @@ export async function chatRoutes(app: FastifyInstance) {
     });
     let isClosed = false;
     const controller = new AbortController();
-    reply.raw.on("close", () => { isClosed = true; controller.abort(); });
+    reply.raw.on("close", () => {
+      isClosed = true;
+      controller.abort();
+    });
     request.raw.on("aborted", () => controller.abort());
     const heartbeat = setInterval(() => {
       if (!isClosed && !reply.raw.writableEnded) reply.raw.write(": ping\n\n");
     }, env.SSE_HEARTBEAT_MS);
     heartbeat.unref();
-    const send = (event: ChatStreamEvent) => { if (!isClosed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`); };
+    const send = (event: ChatStreamEvent) => {
+      if (!isClosed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
 
     const aiStartedAt = Date.now();
     try {
@@ -547,20 +572,14 @@ export async function chatRoutes(app: FastifyInstance) {
         webSearchEnabled: Boolean(parsed.data.webSearch),
         webFetchEnabled: Boolean(parsed.data.webSearch)
       };
-      const toolDefinitions = parsed.data.agent
-        ? buildToolDefinitions(toolContext)
-        : [];
+      const toolDefinitions = parsed.data.agent ? buildToolDefinitions(toolContext) : [];
       const useTools = Boolean(parsed.data.agent && toolDefinitions.length);
 
       let citations: KnowledgeCitation[] = [];
       let webSources: WebSource[] = [];
       if (!useTools) {
-        citations = knowledgeBaseId
-          ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5)
-          : [];
-        webSources = parsed.data.webSearch
-          ? await gatherWebSources(parsed.data.message, request.log)
-          : [];
+        citations = knowledgeBaseId ? await retrieveKnowledge(knowledgeBaseId, parsed.data.message, 5) : [];
+        webSources = parsed.data.webSearch ? await gatherWebSources(parsed.data.message, request.log) : [];
       }
 
       const context = await buildContext(
@@ -636,11 +655,16 @@ export async function chatRoutes(app: FastifyInstance) {
           }
         }
       } else {
-        for await (const chunk of streamAiResponse(context, modelConfig, {
-          temperature: parsed.data.temperature,
-          maxTokens: parsed.data.maxTokens,
-          sessionId: `ses_${activeConversation.id}`
-        }, controller.signal)) {
+        for await (const chunk of streamAiResponse(
+          context,
+          modelConfig,
+          {
+            temperature: parsed.data.temperature,
+            maxTokens: parsed.data.maxTokens,
+            sessionId: `ses_${activeConversation.id}`
+          },
+          controller.signal
+        )) {
           if (chunk.type === "content") {
             assistantContent += chunk.delta;
             send({ type: "message_delta", delta: chunk.delta });
@@ -665,7 +689,9 @@ export async function chatRoutes(app: FastifyInstance) {
       );
 
       if (!assistantContent.trim()) throw new Error("AI provider returned an empty response");
-      const variantIndex = await prisma.message.count({ where: { parentMessageId: userMessage.id, role: "ASSISTANT" } });
+      const variantIndex = await prisma.message.count({
+        where: { parentMessageId: userMessage.id, role: "ASSISTANT" }
+      });
       const assistantMessage = await prisma.message.create({
         data: {
           conversationId: conversation.id,
@@ -677,15 +703,9 @@ export async function chatRoutes(app: FastifyInstance) {
           promptTokens: usage?.promptTokens ?? null,
           completionTokens: usage?.completionTokens ?? null,
           totalTokens: usage?.totalTokens ?? null,
-          citations: citations.length
-            ? (citations as unknown as Prisma.InputJsonValue)
-            : undefined,
-          webCitations: webCitations.length
-            ? (webCitations as unknown as Prisma.InputJsonValue)
-            : undefined,
-          toolCalls: toolTraces.length
-            ? (toolTraces as unknown as Prisma.InputJsonValue)
-            : undefined,
+          citations: citations.length ? (citations as unknown as Prisma.InputJsonValue) : undefined,
+          webCitations: webCitations.length ? (webCitations as unknown as Prisma.InputJsonValue) : undefined,
+          toolCalls: toolTraces.length ? (toolTraces as unknown as Prisma.InputJsonValue) : undefined,
           parentMessageId: userMessage.id,
           variantIndex
         },
@@ -731,13 +751,18 @@ async function resolveUserMessage(
   data: z.infer<typeof chatStreamRequestSchema>
 ) {
   if (data.regenerateFromMessageId) {
-    const target = await prisma.message.findFirst({ where: { id: data.regenerateFromMessageId, conversationId, role: "USER" }, include: { attachments: true } });
+    const target = await prisma.message.findFirst({
+      where: { id: data.regenerateFromMessageId, conversationId, role: "USER" },
+      include: { attachments: true }
+    });
     if (!target) throw new Error("Regeneration target not found");
     return target;
   }
   let parentMessageId = data.parentMessageId;
   if (data.replaceFromMessageId) {
-    const replaced = await prisma.message.findFirst({ where: { id: data.replaceFromMessageId, conversationId, role: "USER" } });
+    const replaced = await prisma.message.findFirst({
+      where: { id: data.replaceFromMessageId, conversationId, role: "USER" }
+    });
     if (!replaced) throw new Error("Edit target not found");
     parentMessageId = replaced.parentMessageId ?? undefined;
   }
@@ -745,14 +770,23 @@ async function resolveUserMessage(
     const parent = await prisma.message.findFirst({ where: { id: parentMessageId, conversationId } });
     if (!parent) throw new Error("Parent message not found");
   }
-  const siblingCount = await prisma.message.count({ where: { conversationId, parentMessageId: parentMessageId ?? null, role: "USER" } });
+  const siblingCount = await prisma.message.count({
+    where: { conversationId, parentMessageId: parentMessageId ?? null, role: "USER" }
+  });
   const message = await prisma.message.create({
-    data: { conversationId, role: "USER", content: data.message, parentMessageId: parentMessageId ?? null, variantIndex: siblingCount },
+    data: {
+      conversationId,
+      role: "USER",
+      content: data.message,
+      parentMessageId: parentMessageId ?? null,
+      variantIndex: siblingCount
+    },
     include: { attachments: true }
   });
   if (data.attachmentIds?.length) {
     const updated = await prisma.attachment.updateMany({
-      where: { id: { in: data.attachmentIds }, userId, messageId: null }, data: { messageId: message.id }
+      where: { id: { in: data.attachmentIds }, userId, messageId: null },
+      data: { messageId: message.id }
     });
     if (updated.count !== data.attachmentIds.length) throw new Error("One or more attachments are invalid");
     return prisma.message.findUniqueOrThrow({ where: { id: message.id }, include: { attachments: true } });
@@ -805,10 +839,7 @@ async function buildContext(
     const older = await prisma.message.findMany({
       where: {
         conversationId,
-        OR: [
-          { createdAt: { lt: leaf.createdAt } },
-          { createdAt: leaf.createdAt, id: { lt: leaf.id } }
-        ]
+        OR: [{ createdAt: { lt: leaf.createdAt } }, { createdAt: leaf.createdAt, id: { lt: leaf.id } }]
       },
       include: { attachments: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -819,18 +850,12 @@ async function buildContext(
       include: { attachments: true }
     });
     const hasLeaf = selected.some((message) => message.id === leaf.id);
-    selected = [
-      ...older.reverse(),
-      ...(hasLeaf ? selected : latest ? [latest] : [])
-    ];
+    selected = [...older.reverse(), ...(hasLeaf ? selected : latest ? [latest] : [])];
   }
   const knowledgeBlock = citations.length
     ? [
         "你可以参考以下知识库资料回答问题：",
-        ...citations.map(
-          (citation) =>
-            `[${citation.index}] 《${citation.documentName}》\n${citation.snippet}`
-        ),
+        ...citations.map((citation) => `[${citation.index}] 《${citation.documentName}》\n${citation.snippet}`),
         "请优先依据这些资料回答；如果资料不足，请明确说明。引用资料时使用 [1]、[2] 这样的编号。"
       ].join("\n\n")
     : "";
@@ -839,8 +864,7 @@ async function buildContext(
     ? [
         "以下是联网获取的资料：",
         ...webSources.map(
-          (source) =>
-            `[${source.index}] ${source.title}\n${source.url}\n${source.content.slice(0, 1_200)}`
+          (source) => `[${source.index}] ${source.title}\n${source.url}\n${source.content.slice(0, 1_200)}`
         ),
         "请结合这些资料回答，并使用对应编号引用来源；如果资料不足，请明确说明。"
       ].join("\n\n")
@@ -890,20 +914,13 @@ async function buildMessageContent(
   const textSections = [message.content];
 
   if (documents.length) {
-    textSections.push(
-      documents
-        .map((file) => `[附件：${file.name}]\n${file.extractedText ?? ""}`)
-        .join("\n\n")
-    );
+    textSections.push(documents.map((file) => `[附件：${file.name}]\n${file.extractedText ?? ""}`).join("\n\n"));
   }
 
   const text = textSections.filter(Boolean).join("\n\n");
   if (!images.length) return text;
 
-  const parts: Array<
-    | { type: "text"; text: string }
-    | { type: "image_url"; image_url: { url: string } }
-  > = [];
+  const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [];
   if (text) parts.push({ type: "text", text });
 
   for (const image of images) {
@@ -924,9 +941,7 @@ async function buildMessageContent(
     }
   }
 
-  return parts.length > 1 || (parts.length === 1 && parts[0].type === "image_url")
-    ? parts
-    : text;
+  return parts.length > 1 || (parts.length === 1 && parts[0].type === "image_url") ? parts : text;
 }
 
 async function ensureLegacyMessageChain(conversationId: string) {
@@ -942,10 +957,14 @@ async function ensureLegacyMessageChain(conversationId: string) {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }]
   });
   if (messages.length < 2) return;
-  await prisma.$transaction(messages.slice(1).map((message, index) => prisma.message.update({
-    where: { id: message.id },
-    data: { parentMessageId: messages[index].id }
-  })));
+  await prisma.$transaction(
+    messages.slice(1).map((message, index) =>
+      prisma.message.update({
+        where: { id: message.id },
+        data: { parentMessageId: messages[index].id }
+      })
+    )
+  );
 }
 
 async function getOrCreateConversation(userId: string, conversationId: string | undefined, message: string) {
@@ -956,7 +975,9 @@ async function ownsGroup(userId: string, groupId: string) {
   return Boolean(await prisma.conversationGroup.findFirst({ where: { id: groupId, userId }, select: { id: true } }));
 }
 async function ownsKnowledgeBase(userId: string, knowledgeBaseId: string) {
-  return Boolean(await prisma.knowledgeBase.findFirst({ where: { id: knowledgeBaseId, userId }, select: { id: true } }));
+  return Boolean(
+    await prisma.knowledgeBase.findFirst({ where: { id: knowledgeBaseId, userId }, select: { id: true } })
+  );
 }
 
 function dedupeKnowledgeCitations(citations: KnowledgeCitation[]) {
@@ -998,7 +1019,9 @@ function buildSearchSnippet(content: string | undefined, keyword: string) {
 function hashShareToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
-function buildSharedMessagePath<T extends { id: string; parentMessageId: string | null; variantIndex: number; createdAt: Date }>(messages: T[]): T[] {
+function buildSharedMessagePath<
+  T extends { id: string; parentMessageId: string | null; variantIndex: number; createdAt: Date }
+>(messages: T[]): T[] {
   if (!messages.length) return [];
   if (!messages.some((message) => message.parentMessageId)) return messages;
   const byId = new Map(messages.map((message) => [message.id, message]));
@@ -1010,7 +1033,9 @@ function buildSharedMessagePath<T extends { id: string; parentMessageId: string 
     children.set(key, group);
   }
   for (const group of children.values()) {
-    group.sort((left, right) => left.variantIndex - right.variantIndex || left.createdAt.getTime() - right.createdAt.getTime());
+    group.sort(
+      (left, right) => left.variantIndex - right.variantIndex || left.createdAt.getTime() - right.createdAt.getTime()
+    );
   }
   const roots = messages.filter((message) => !message.parentMessageId || !byId.has(message.parentMessageId));
   if (!roots.length) return messages;
@@ -1027,29 +1052,52 @@ function buildSharedMessagePath<T extends { id: string; parentMessageId: string 
     }
     return path;
   };
-  return roots
-    .map(buildPath)
-    .reduce((best, path) => {
-      if (!best.length) return path;
-      if (!path.length) return best;
-      return path[path.length - 1]!.createdAt.getTime() >= best[best.length - 1]!.createdAt.getTime() ? path : best;
-    }, [] as T[]);
+  return roots.map(buildPath).reduce((best, path) => {
+    if (!best.length) return path;
+    if (!path.length) return best;
+    return path[path.length - 1]!.createdAt.getTime() >= best[best.length - 1]!.createdAt.getTime() ? path : best;
+  }, [] as T[]);
 }
 type MessageWithAttachments = Message & { attachments: Attachment[] };
 function mapConversation(conversation: Conversation): ConversationSummary {
-  return { id: conversation.id, title: conversation.title, isFavorite: conversation.isFavorite, isArchived: conversation.isArchived, groupId: conversation.groupId, aiProvider: conversation.aiProvider, aiModel: conversation.aiModel, knowledgeBaseId: conversation.knowledgeBaseId, createdAt: conversation.createdAt.toISOString(), updatedAt: conversation.updatedAt.toISOString() };
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    isFavorite: conversation.isFavorite,
+    isArchived: conversation.isArchived,
+    groupId: conversation.groupId,
+    aiProvider: conversation.aiProvider,
+    aiModel: conversation.aiModel,
+    knowledgeBaseId: conversation.knowledgeBaseId,
+    createdAt: conversation.createdAt.toISOString(),
+    updatedAt: conversation.updatedAt.toISOString()
+  };
 }
 function mapMessage(message: MessageWithAttachments): ChatMessage {
   return {
-    id: message.id, conversationId: message.conversationId, role: mapRole(message.role), content: message.content,
+    id: message.id,
+    conversationId: message.conversationId,
+    role: mapRole(message.role),
+    content: message.content,
     reasoningContent: message.reasoningContent ?? "",
-    aiProvider: message.aiProvider, aiModel: message.aiModel,
-    promptTokens: message.promptTokens, completionTokens: message.completionTokens, totalTokens: message.totalTokens,
-    citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
-    webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
-    toolCalls: Array.isArray(message.toolCalls) ? message.toolCalls as unknown as ToolCallTrace[] : [],
-    parentMessageId: message.parentMessageId, variantIndex: message.variantIndex,
-    attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size, status: file.status as "PROCESSING" | "READY" | "FAILED", createdAt: file.createdAt.toISOString() })),
+    aiProvider: message.aiProvider,
+    aiModel: message.aiModel,
+    promptTokens: message.promptTokens,
+    completionTokens: message.completionTokens,
+    totalTokens: message.totalTokens,
+    citations: Array.isArray(message.citations) ? (message.citations as unknown as KnowledgeCitation[]) : [],
+    webCitations: Array.isArray(message.webCitations) ? (message.webCitations as unknown as WebCitation[]) : [],
+    toolCalls: Array.isArray(message.toolCalls) ? (message.toolCalls as unknown as ToolCallTrace[]) : [],
+    parentMessageId: message.parentMessageId,
+    variantIndex: message.variantIndex,
+    attachments: message.attachments.map((file) => ({
+      id: file.id,
+      name: file.name,
+      mimeType: file.mimeType,
+      size: file.size,
+      status: file.status as "PROCESSING" | "READY" | "FAILED",
+      createdAt: file.createdAt.toISOString()
+    })),
     createdAt: message.createdAt.toISOString()
   };
 }
@@ -1057,5 +1105,5 @@ function mapRole(role: MessageRole): ChatRole {
   return role === "SYSTEM" ? "system" : role === "USER" ? "user" : "assistant";
 }
 function resolveCorsOrigin(origin: string | undefined) {
-  return origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0] ?? "*";
+  return origin && allowedOrigins.includes(origin) ? origin : (allowedOrigins[0] ?? "*");
 }

@@ -103,10 +103,12 @@ export async function findSession(request: FastifyRequest) {
     if (!session) continue;
 
     if (Date.now() - session.lastUsedAt.getTime() > SESSION_TOUCH_INTERVAL_MS) {
-      await prisma.userSession.update({
-        where: { id: session.id },
-        data: { lastUsedAt: new Date() }
-      }).catch(() => undefined);
+      await prisma.userSession
+        .update({
+          where: { id: session.id },
+          data: { lastUsedAt: new Date() }
+        })
+        .catch(() => undefined);
     }
 
     return { ...session, source: candidate.source };

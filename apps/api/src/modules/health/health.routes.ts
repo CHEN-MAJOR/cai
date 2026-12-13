@@ -16,10 +16,9 @@ export async function healthRoutes(app: FastifyInstance) {
   }));
 
   app.get("/ready", async (_request, reply) => {
-    let database = false;
+    let database = true;
     try {
       await prisma.$queryRaw`SELECT 1`;
-      database = true;
     } catch {
       database = false;
     }

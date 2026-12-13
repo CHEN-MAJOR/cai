@@ -16,13 +16,15 @@ let previousTitle = "";
 
 function formatDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat("zh-CN", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(date);
 }
 
 function roleLabel(role: string) {
@@ -102,9 +104,16 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="shared-messages">
-          <section v-for="(message, index) in payload.messages" :key="`${message.createdAt}-${index}`" class="shared-message" :class="message.role">
+          <section
+            v-for="(message, index) in payload.messages"
+            :key="`${message.createdAt}-${index}`"
+            class="shared-message"
+            :class="message.role"
+          >
             <div class="shared-message-meta">
-              <span class="shared-message-avatar" aria-hidden="true"><component :is="roleIcon(message.role)" :size="15" /></span>
+              <span class="shared-message-avatar" aria-hidden="true"
+                ><component :is="roleIcon(message.role)" :size="15"
+              /></span>
               <strong>{{ roleLabel(message.role) }}</strong>
               <time :datetime="message.createdAt">{{ formatDate(message.createdAt) }}</time>
             </div>
@@ -113,8 +122,16 @@ onBeforeUnmount(() => {
               <p v-else>{{ message.content }}</p>
 
               <div v-if="message.attachments.length" class="shared-attachments">
-                <span v-for="file in message.attachments" :key="file.id" :class="{ 'is-image': file.mimeType.startsWith('image/') }">
-                  <AttachmentPreview v-if="file.mimeType.startsWith('image/')" :attachment="file" :share-token="token" />
+                <span
+                  v-for="file in message.attachments"
+                  :key="file.id"
+                  :class="{ 'is-image': file.mimeType.startsWith('image/') }"
+                >
+                  <AttachmentPreview
+                    v-if="file.mimeType.startsWith('image/')"
+                    :attachment="file"
+                    :share-token="token"
+                  />
                   {{ file.name }}
                 </span>
               </div>
@@ -126,7 +143,9 @@ onBeforeUnmount(() => {
                     知识库：{{ citation.documentName }}
                   </li>
                   <li v-for="citation in message.webCitations" :key="`w-${citation.url}`">
-                    <a :href="citation.url" target="_blank" rel="noopener noreferrer">{{ citation.title || citation.url }}</a>
+                    <a :href="citation.url" target="_blank" rel="noopener noreferrer">{{
+                      citation.title || citation.url
+                    }}</a>
                   </li>
                 </ul>
               </details>

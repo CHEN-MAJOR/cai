@@ -22,10 +22,7 @@ export function getWebSearchStatus(): WebSearchStatus {
   };
 }
 
-export async function gatherWebSources(
-  query: string,
-  logger?: Logger
-): Promise<WebSource[]> {
+export async function gatherWebSources(query: string, logger?: Logger): Promise<WebSource[]> {
   const sources: WebSource[] = [];
   const urls = extractUrls(query).slice(0, env.WEB_FETCH_MAX_URLS);
 
@@ -75,7 +72,7 @@ export async function searchWeb(query: string, limit: number): Promise<WebSource
         include_raw_content: false
       })
     });
-    const payload = await response.json() as {
+    const payload = (await response.json()) as {
       results?: Array<{ title?: string; url?: string; content?: string }>;
     };
     return (payload.results ?? [])
@@ -92,7 +89,7 @@ export async function searchWeb(query: string, limit: number): Promise<WebSource
       },
       body: JSON.stringify({ q: query, num: limit })
     });
-    const payload = await response.json() as {
+    const payload = (await response.json()) as {
       organic?: Array<{ title?: string; link?: string; snippet?: string }>;
     };
     return (payload.organic ?? [])
@@ -109,7 +106,7 @@ export async function searchWeb(query: string, limit: number): Promise<WebSource
       "X-Subscription-Token": apiKey
     }
   });
-  const payload = await response.json() as {
+  const payload = (await response.json()) as {
     web?: {
       results?: Array<{ title?: string; url?: string; description?: string }>;
     };
@@ -150,7 +147,7 @@ export async function fetchWebPage(url: string): Promise<WebSource> {
 }
 
 export function extractUrls(text: string) {
-  const matches = text.match(/https?:\/\/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+/gi) ?? [];
+  const matches = text.match(/https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi) ?? [];
   const seen = new Set<string>();
   const urls: string[] = [];
 
@@ -199,11 +196,7 @@ export async function assertPublicUrl(value: string) {
   }
 
   const hostname = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (
-    hostname === "localhost" ||
-    hostname.endsWith(".local") ||
-    hostname.endsWith(".internal")
-  ) {
+  if (hostname === "localhost" || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
     throw new Error("Private hostnames are not allowed");
   }
 
@@ -254,13 +247,17 @@ async function fetchWithSafeRedirects(url: string) {
 
   for (let attempt = 0; attempt <= 3; attempt += 1) {
     await assertPublicUrl(current);
-    const response = await webRequest(current, {
-      redirect: "manual",
-      headers: {
-        Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-        "User-Agent": "CAI-Bot/1.0"
-      }
-    }, true);
+    const response = await webRequest(
+      current,
+      {
+        redirect: "manual",
+        headers: {
+          Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+          "User-Agent": "CAI-Bot/1.0"
+        }
+      },
+      true
+    );
 
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
@@ -283,8 +280,7 @@ async function webRequest(url: string, init: RequestInit, allowRedirect = false)
     signal: AbortSignal.timeout(env.WEB_SEARCH_TIMEOUT_MS)
   } as RequestInit & { dispatcher?: ProxyAgent });
 
-  const isRedirect =
-    allowRedirect && [301, 302, 303, 307, 308].includes(response.status);
+  const isRedirect = allowRedirect && [301, 302, 303, 307, 308].includes(response.status);
   if (!response.ok && !isRedirect) {
     const body = await response.text();
     throw new Error(`Web request failed: ${response.status} ${truncate(body, 300)}`);
@@ -347,10 +343,7 @@ function decodeHtmlEntities(value: string) {
 
 function getProxyDispatcher() {
   const proxyUrl =
-    process.env.HTTPS_PROXY ??
-    process.env.HTTP_PROXY ??
-    process.env.https_proxy ??
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy;
 
   if (!proxyUrl) return undefined;
   proxyDispatcher ??= new ProxyAgent(proxyUrl);

@@ -48,7 +48,7 @@ export async function exchangeGithubCode(code: string) {
     signal: AbortSignal.timeout(15_000)
   } as RequestInit & { dispatcher?: ProxyAgent });
 
-  const payload = await response.json().catch(() => null) as {
+  const payload = (await response.json().catch(() => null)) as {
     access_token?: string;
     error?: string;
     error_description?: string;
@@ -74,14 +74,17 @@ export async function fetchGithubIdentity(accessToken: string) {
     throw new Error("GitHub profile is incomplete");
   }
 
-  const emails = await githubRequest<Array<{
-    email?: string;
-    primary?: boolean;
-    verified?: boolean;
-  }>>(`${GITHUB_API_URL}/user/emails`, accessToken).catch(() => []);
+  const emails = await githubRequest<
+    Array<{
+      email?: string;
+      primary?: boolean;
+      verified?: boolean;
+    }>
+  >(`${GITHUB_API_URL}/user/emails`, accessToken).catch(() => []);
 
-  const verified = emails.find((item) => item.primary && item.verified && item.email)
-    ?? emails.find((item) => item.verified && item.email);
+  const verified =
+    emails.find((item) => item.primary && item.verified && item.email) ??
+    emails.find((item) => item.verified && item.email);
   const email = (verified?.email ?? profile.email ?? "").trim().toLowerCase() || null;
 
   return {
@@ -115,10 +118,7 @@ async function githubRequest<T>(url: string, accessToken: string): Promise<T> {
 
 function getProxyDispatcher() {
   const proxyUrl =
-    process.env.HTTPS_PROXY ??
-    process.env.HTTP_PROXY ??
-    process.env.https_proxy ??
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy;
 
   if (!proxyUrl) return undefined;
   proxyDispatcher ??= new ProxyAgent(proxyUrl);

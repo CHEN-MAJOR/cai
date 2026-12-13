@@ -97,7 +97,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readChoice<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
-  return typeof value === "string" && values.includes(value as T) ? value as T : fallback;
+  return typeof value === "string" && values.includes(value as T) ? (value as T) : fallback;
 }
 
 function clampPercentage(value: unknown, fallback: number): number {
@@ -176,9 +176,10 @@ function normalizePreset(value: unknown, index: number, fallbackId?: string): Vi
     motionLevel: readChoice(value.motionLevel ?? value.motion, motionLevels, defaultPreset.motionLevel),
     visualMood: readChoice(value.visualMood ?? value.mood, visualMoods, defaultPreset.visualMood),
     softIntensity: clampPercentage(value.softIntensity ?? value.softness, defaultPreset.softIntensity),
-    particlesEnabled: typeof (value.particlesEnabled ?? value.particleEnabled) === "boolean"
-      ? Boolean(value.particlesEnabled ?? value.particleEnabled)
-      : defaultPreset.particlesEnabled,
+    particlesEnabled:
+      typeof (value.particlesEnabled ?? value.particleEnabled) === "boolean"
+        ? Boolean(value.particlesEnabled ?? value.particleEnabled)
+        : defaultPreset.particlesEnabled,
     particleIntensity: clampPercentage(
       value.particleIntensity ?? value.particleStrength,
       defaultPreset.particleIntensity
@@ -222,10 +223,7 @@ export function loadCustomVisualPresets(storage?: VisualPresetStorage | null): V
   }
 }
 
-function persistCustomVisualPresets(
-  presets: VisualPreset[],
-  storage?: VisualPresetStorage | null
-): boolean {
+function persistCustomVisualPresets(presets: VisualPreset[], storage?: VisualPresetStorage | null): boolean {
   const target = resolveStorage(storage);
   if (!target) return false;
   try {
@@ -266,10 +264,7 @@ export function saveCustomVisualPreset(
   return { ok: true, preset, presets: nextPresets };
 }
 
-export function removeCustomVisualPreset(
-  id: string,
-  storage?: VisualPresetStorage | null
-): RemoveVisualPresetResult {
+export function removeCustomVisualPreset(id: string, storage?: VisualPresetStorage | null): RemoveVisualPresetResult {
   const presets = loadCustomVisualPresets(storage);
   const nextPresets = presets.filter((preset) => preset.id !== id);
   if (nextPresets.length === presets.length) return { ok: false, reason: "not-found", presets };

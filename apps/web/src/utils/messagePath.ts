@@ -4,10 +4,7 @@ export function parentKey(id: string | null | undefined) {
   return id ?? "__root__";
 }
 
-export function buildActivePath(
-  all: ChatMessage[],
-  selections: Record<string, string>
-): ChatMessage[] {
+export function buildActivePath(all: ChatMessage[], selections: Record<string, string>): ChatMessage[] {
   if (!all.length) return [];
   if (!all.some((item) => item.parentMessageId)) return all;
 
@@ -20,12 +17,12 @@ export function buildActivePath(
     children.set(key, group);
   }
   for (const group of children.values()) {
-    group.sort((left, right) => left.variantIndex - right.variantIndex || left.createdAt.localeCompare(right.createdAt));
+    group.sort(
+      (left, right) => left.variantIndex - right.variantIndex || left.createdAt.localeCompare(right.createdAt)
+    );
   }
 
-  const roots = all.filter(
-    (message) => !message.parentMessageId || !byId.has(message.parentMessageId)
-  );
+  const roots = all.filter((message) => !message.parentMessageId || !byId.has(message.parentMessageId));
   if (!roots.length) return all;
 
   const buildPath = (root: ChatMessage) => {
@@ -44,11 +41,9 @@ export function buildActivePath(
     return path;
   };
 
-  return roots
-    .map(buildPath)
-    .reduce((best, path) => {
-      if (!best.length) return path;
-      if (!path.length) return best;
-      return path[path.length - 1]!.createdAt >= best[best.length - 1]!.createdAt ? path : best;
-    }, [] as ChatMessage[]);
+  return roots.map(buildPath).reduce((best, path) => {
+    if (!best.length) return path;
+    if (!path.length) return best;
+    return path[path.length - 1]!.createdAt >= best[best.length - 1]!.createdAt ? path : best;
+  }, [] as ChatMessage[]);
 }

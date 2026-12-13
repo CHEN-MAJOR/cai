@@ -126,7 +126,10 @@ test("message path keeps legacy unlinked messages in order", () => {
     chatMessage("a", null, "2026-01-01T00:00:00.000Z"),
     chatMessage("b", null, "2026-01-01T00:00:01.000Z")
   ];
-  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["a", "b"]);
+  assert.deepEqual(
+    buildActivePath(messages, {}).map((message) => message.id),
+    ["a", "b"]
+  );
 });
 
 test("message path follows the latest branch and respects selections", () => {
@@ -136,8 +139,14 @@ test("message path follows the latest branch and respects selections", () => {
     chatMessage("c", "a", "2026-01-01T00:00:02.000Z", 1),
     chatMessage("d", "b", "2026-01-01T00:00:03.000Z")
   ];
-  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["a", "c"]);
-  assert.deepEqual(buildActivePath(messages, { a: "b" }).map((message) => message.id), ["a", "b", "d"]);
+  assert.deepEqual(
+    buildActivePath(messages, {}).map((message) => message.id),
+    ["a", "c"]
+  );
+  assert.deepEqual(
+    buildActivePath(messages, { a: "b" }).map((message) => message.id),
+    ["a", "b", "d"]
+  );
 });
 
 test("message path starts from the earliest loaded message on a paginated tail", () => {
@@ -145,7 +154,10 @@ test("message path starts from the earliest loaded message on a paginated tail",
     chatMessage("b", "a", "2026-01-01T00:00:01.000Z"),
     chatMessage("d", "b", "2026-01-01T00:00:03.000Z")
   ];
-  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["b", "d"]);
+  assert.deepEqual(
+    buildActivePath(messages, {}).map((message) => message.id),
+    ["b", "d"]
+  );
 });
 
 test("message path picks the branch with the latest visible message", () => {
@@ -155,5 +167,8 @@ test("message path picks the branch with the latest visible message", () => {
     chatMessage("x", null, "2026-01-01T00:00:05.000Z"),
     chatMessage("y", "x", "2026-01-01T00:00:06.000Z")
   ];
-  assert.deepEqual(buildActivePath(messages, {}).map((message) => message.id), ["x", "y"]);
+  assert.deepEqual(
+    buildActivePath(messages, {}).map((message) => message.id),
+    ["x", "y"]
+  );
 });

@@ -128,12 +128,8 @@ const canChangePassword = computed(
     (!props.user?.hasPassword || currentPassword.value !== newPassword.value) &&
     !busy.value
 );
-const githubAccount = computed(
-  () => oauthAccounts.value.find((account) => account.provider === "github") ?? null
-);
-const googleAccount = computed(
-  () => oauthAccounts.value.find((account) => account.provider === "google") ?? null
-);
+const githubAccount = computed(() => oauthAccounts.value.find((account) => account.provider === "github") ?? null);
+const googleAccount = computed(() => oauthAccounts.value.find((account) => account.provider === "google") ?? null);
 
 watch(
   () => props.open,
@@ -207,18 +203,19 @@ async function submit() {
   error.value = "";
   notice.value = "";
   try {
-    const user = mode.value === "login"
-      ? await login({
-          email: email.value.trim(),
-          password: password.value,
-          rememberMe: rememberMe.value
-        })
-      : await register({
-          email: email.value.trim(),
-          password: password.value,
-          name: name.value.trim() || undefined,
-          rememberMe: rememberMe.value
-        });
+    const user =
+      mode.value === "login"
+        ? await login({
+            email: email.value.trim(),
+            password: password.value,
+            rememberMe: rememberMe.value
+          })
+        : await register({
+            email: email.value.trim(),
+            password: password.value,
+            name: name.value.trim() || undefined,
+            rememberMe: rememberMe.value
+          });
     password.value = "";
     confirmPassword.value = "";
     emit("changed", user);
@@ -556,7 +553,17 @@ function auditLabel(event: string) {
           <div>
             <p>CAI CLOUD</p>
             <h2 id="account-title">
-              {{ user ? "账户与云同步" : mode === "login" ? "登录 CAI" : mode === "register" ? "创建账户" : mode === "forgot" ? "找回密码" : "重置密码" }}
+              {{
+                user
+                  ? "账户与云同步"
+                  : mode === "login"
+                    ? "登录 CAI"
+                    : mode === "register"
+                      ? "创建账户"
+                      : mode === "forgot"
+                        ? "找回密码"
+                        : "重置密码"
+              }}
             </h2>
           </div>
           <button type="button" aria-label="关闭" @click="emit('close')"><X :size="18" /></button>
@@ -569,7 +576,9 @@ function auditLabel(event: string) {
               <strong>{{ user.name || "CAI 用户" }}</strong>
               <small>{{ user.email }}</small>
             </div>
-            <span v-if="user.emailVerified" class="account-verified" title="邮箱已验证"><ShieldCheck :size="13" />已验证</span>
+            <span v-if="user.emailVerified" class="account-verified" title="邮箱已验证"
+              ><ShieldCheck :size="13" />已验证</span
+            >
             <span v-else class="account-unverified" title="邮箱未验证"><MailWarning :size="13" />未验证</span>
           </div>
 
@@ -596,12 +605,16 @@ function auditLabel(event: string) {
                 <strong>邮箱密码</strong>
                 <small>{{ user.hasPassword ? "已设置本地密码" : "未设置本地密码，可通过登录页“忘记密码”设置" }}</small>
               </div>
-              <span class="account-method-state" :class="{ active: user.hasPassword }">{{ user.hasPassword ? "已启用" : "未设置" }}</span>
+              <span class="account-method-state" :class="{ active: user.hasPassword }">{{
+                user.hasPassword ? "已启用" : "未设置"
+              }}</span>
             </div>
             <div class="account-method">
               <div>
                 <strong>GitHub</strong>
-                <small>{{ isLoadingOAuth ? "正在读取绑定状态" : githubAccount ? `@${githubAccount.login}` : "未绑定" }}</small>
+                <small>{{
+                  isLoadingOAuth ? "正在读取绑定状态" : githubAccount ? `@${githubAccount.login}` : "未绑定"
+                }}</small>
               </div>
               <button v-if="githubAccount" type="button" :disabled="busy" @click="unlinkGithubAccount">解绑</button>
               <button v-else-if="providers.github" type="button" :disabled="busy" @click="startGithubLink">绑定</button>
@@ -609,7 +622,13 @@ function auditLabel(event: string) {
             <div class="account-method">
               <div>
                 <strong>Google</strong>
-                <small>{{ isLoadingOAuth ? "正在读取绑定状态" : googleAccount ? (googleAccount.email || googleAccount.login || "已绑定") : "未绑定" }}</small>
+                <small>{{
+                  isLoadingOAuth
+                    ? "正在读取绑定状态"
+                    : googleAccount
+                      ? googleAccount.email || googleAccount.login || "已绑定"
+                      : "未绑定"
+                }}</small>
               </div>
               <button v-if="googleAccount" type="button" :disabled="busy" @click="unlinkGoogleAccount">解绑</button>
               <button v-else-if="providers.google" type="button" :disabled="busy" @click="startGoogleLink">绑定</button>
@@ -632,7 +651,13 @@ function auditLabel(event: string) {
             <label v-if="user.hasPassword">
               当前密码
               <span class="account-password-field">
-                <input v-model="currentPassword" :type="showCurrentPassword ? 'text' : 'password'" autocomplete="current-password" maxlength="128" required />
+                <input
+                  v-model="currentPassword"
+                  :type="showCurrentPassword ? 'text' : 'password'"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  required
+                />
                 <button type="button" aria-label="显示当前密码" @click="showCurrentPassword = !showCurrentPassword">
                   <EyeOff v-if="showCurrentPassword" :size="16" /><Eye v-else :size="16" />
                 </button>
@@ -641,26 +666,50 @@ function auditLabel(event: string) {
             <label>
               新密码
               <span class="account-password-field">
-                <input v-model="newPassword" :type="showNewPassword ? 'text' : 'password'" autocomplete="new-password" minlength="10" maxlength="128" required />
+                <input
+                  v-model="newPassword"
+                  :type="showNewPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="10"
+                  maxlength="128"
+                  required
+                />
                 <button type="button" aria-label="显示新密码" @click="showNewPassword = !showNewPassword">
                   <EyeOff v-if="showNewPassword" :size="16" /><Eye v-else :size="16" />
                 </button>
               </span>
             </label>
             <div v-if="newPassword" class="account-strength">
-              <span v-for="level in 3" :key="level" :class="{ filled: newPasswordScore >= level, strong: newPasswordScore === 3 }" />
+              <span
+                v-for="level in 3"
+                :key="level"
+                :class="{ filled: newPasswordScore >= level, strong: newPasswordScore === 3 }"
+              />
               <small>{{ strengthLabel(newPasswordScore) }}</small>
             </div>
             <label>
               确认新密码
               <span class="account-password-field">
-                <input v-model="confirmNewPassword" :type="showConfirmNewPassword ? 'text' : 'password'" autocomplete="new-password" minlength="10" maxlength="128" required />
-                <button type="button" aria-label="显示确认新密码" @click="showConfirmNewPassword = !showConfirmNewPassword">
+                <input
+                  v-model="confirmNewPassword"
+                  :type="showConfirmNewPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="10"
+                  maxlength="128"
+                  required
+                />
+                <button
+                  type="button"
+                  aria-label="显示确认新密码"
+                  @click="showConfirmNewPassword = !showConfirmNewPassword"
+                >
                   <EyeOff v-if="showConfirmNewPassword" :size="16" /><Eye v-else :size="16" />
                 </button>
               </span>
             </label>
-            <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="account-error">两次输入的新密码不一致。</p>
+            <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="account-error">
+              两次输入的新密码不一致。
+            </p>
             <p v-if="error" class="account-error">{{ error }}</p>
             <button class="account-submit" type="submit" :disabled="!canChangePassword">
               <LoaderCircle v-if="busy" class="spin" :size="16" /><KeyRound v-else :size="16" />保存新密码
@@ -670,12 +719,18 @@ function auditLabel(event: string) {
           <p v-if="notice" class="account-notice">{{ notice }}</p>
 
           <div class="account-security-tabs">
-            <button type="button" :class="{ active: showSessions }" @click="toggleSessions"><Monitor :size="14" />登录设备</button>
-            <button type="button" :class="{ active: showAudit }" @click="toggleAudit"><Clock3 :size="14" />安全活动</button>
+            <button type="button" :class="{ active: showSessions }" @click="toggleSessions">
+              <Monitor :size="14" />登录设备
+            </button>
+            <button type="button" :class="{ active: showAudit }" @click="toggleAudit">
+              <Clock3 :size="14" />安全活动
+            </button>
           </div>
 
           <div v-if="showSessions" class="account-security-list">
-            <div v-if="securityLoading" class="account-security-loading"><LoaderCircle class="spin" :size="14" />正在读取…</div>
+            <div v-if="securityLoading" class="account-security-loading">
+              <LoaderCircle class="spin" :size="14" />正在读取…
+            </div>
             <template v-else>
               <div v-for="session in sessions" :key="session.id" class="account-session-row">
                 <Monitor :size="15" />
@@ -690,7 +745,9 @@ function auditLabel(event: string) {
           </div>
 
           <div v-if="showAudit" class="account-security-list">
-            <div v-if="securityLoading" class="account-security-loading"><LoaderCircle class="spin" :size="14" />正在读取…</div>
+            <div v-if="securityLoading" class="account-security-loading">
+              <LoaderCircle class="spin" :size="14" />正在读取…
+            </div>
             <template v-else>
               <div v-for="entry in auditLogs" :key="entry.id" class="account-audit-row">
                 <span :class="{ failed: !entry.success }" />
@@ -705,7 +762,9 @@ function auditLabel(event: string) {
 
           <div class="account-data-actions">
             <button type="button" class="account-action" :disabled="isExporting || busy" @click="downloadExport">
-              <LoaderCircle v-if="isExporting" class="spin" :size="15" /><Download v-else :size="15" />{{ isExporting ? "正在导出" : "导出数据" }}
+              <LoaderCircle v-if="isExporting" class="spin" :size="15" /><Download v-else :size="15" />{{
+                isExporting ? "正在导出" : "导出数据"
+              }}
             </button>
             <button type="button" class="account-action danger" :disabled="busy" @click="toggleDeleteAccount">
               <UserX :size="15" />{{ isDeletingAccount ? "取消注销" : "注销账号" }}
@@ -723,7 +782,13 @@ function auditLabel(event: string) {
             <label>
               当前密码
               <span class="account-password-field">
-                <input v-model="deletePassword" :type="showDeletePassword ? 'text' : 'password'" autocomplete="current-password" maxlength="128" required />
+                <input
+                  v-model="deletePassword"
+                  :type="showDeletePassword ? 'text' : 'password'"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  required
+                />
                 <button type="button" aria-label="显示当前密码" @click="showDeletePassword = !showDeletePassword">
                   <EyeOff v-if="showDeletePassword" :size="16" /><Eye v-else :size="16" />
                 </button>
@@ -736,7 +801,12 @@ function auditLabel(event: string) {
             <p v-if="deleteError" class="account-error">{{ deleteError }}</p>
             <div class="account-delete-actions">
               <button type="button" @click="toggleDeleteAccount">取消</button>
-              <button type="button" class="danger" :disabled="busy || !deletePassword || deleteConfirmation !== 'DELETE'" @click="confirmDeleteAccount">
+              <button
+                type="button"
+                class="danger"
+                :disabled="busy || !deletePassword || deleteConfirmation !== 'DELETE'"
+                @click="confirmDeleteAccount"
+              >
                 <LoaderCircle v-if="busy" class="spin" :size="15" /><Trash2 v-else :size="15" />永久注销
               </button>
             </div>
@@ -753,36 +823,93 @@ function auditLabel(event: string) {
             <button type="button" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
           </div>
 
-          <div v-if="(providers.github || providers.google) && (mode === 'login' || mode === 'register')" class="account-oauth">
-            <button v-if="providers.github" class="oauth-button oauth-button--github" type="button" @click="startGithubLogin"><OAuthProviderIcon provider="github" />使用 GitHub 登录</button>
-            <button v-if="providers.google" class="oauth-button oauth-button--google" type="button" @click="startGoogleLogin"><OAuthProviderIcon provider="google" />使用 Google 登录</button>
+          <div
+            v-if="(providers.github || providers.google) && (mode === 'login' || mode === 'register')"
+            class="account-oauth"
+          >
+            <button
+              v-if="providers.github"
+              class="oauth-button oauth-button--github"
+              type="button"
+              @click="startGithubLogin"
+            >
+              <OAuthProviderIcon provider="github" />使用 GitHub 登录
+            </button>
+            <button
+              v-if="providers.google"
+              class="oauth-button oauth-button--google"
+              type="button"
+              @click="startGoogleLogin"
+            >
+              <OAuthProviderIcon provider="google" />使用 Google 登录
+            </button>
             <span>或使用邮箱</span>
           </div>
 
-          <form v-if="mode === 'forgot' || mode === 'reset'" class="account-recovery-form" @submit.prevent="mode === 'forgot' ? submitForgot() : submitReset()">
+          <form
+            v-if="mode === 'forgot' || mode === 'reset'"
+            class="account-recovery-form"
+            @submit.prevent="mode === 'forgot' ? submitForgot() : submitReset()"
+          >
             <p class="account-recovery-note">
-              {{ mode === "forgot" ? "输入注册邮箱，我们会发送重置链接。为保护隐私，无论邮箱是否存在都会返回相同结果。" : "设置一个新的登录密码。重置成功后，所有设备都需要重新登录。" }}
+              {{
+                mode === "forgot"
+                  ? "输入注册邮箱，我们会发送重置链接。为保护隐私，无论邮箱是否存在都会返回相同结果。"
+                  : "设置一个新的登录密码。重置成功后，所有设备都需要重新登录。"
+              }}
             </p>
-            <label v-if="mode === 'forgot'">邮箱
-              <input ref="emailInput" v-model="email" autocomplete="email" type="email" required placeholder="name@example.com" />
+            <label v-if="mode === 'forgot'"
+              >邮箱
+              <input
+                ref="emailInput"
+                v-model="email"
+                autocomplete="email"
+                type="email"
+                required
+                placeholder="name@example.com"
+              />
             </label>
             <template v-else>
-              <label>新密码
+              <label
+                >新密码
                 <span class="account-password-field">
-                  <input v-model="newPassword" :type="showNewPassword ? 'text' : 'password'" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="至少 10 位" />
+                  <input
+                    v-model="newPassword"
+                    :type="showNewPassword ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    minlength="10"
+                    maxlength="128"
+                    required
+                    placeholder="至少 10 位"
+                  />
                   <button type="button" aria-label="显示新密码" @click="showNewPassword = !showNewPassword">
                     <EyeOff v-if="showNewPassword" :size="16" /><Eye v-else :size="16" />
                   </button>
                 </span>
               </label>
               <div v-if="newPassword" class="account-strength">
-                <span v-for="level in 3" :key="level" :class="{ filled: resetPasswordScore >= level, strong: resetPasswordScore === 3 }" />
+                <span
+                  v-for="level in 3"
+                  :key="level"
+                  :class="{ filled: resetPasswordScore >= level, strong: resetPasswordScore === 3 }"
+                />
                 <small>{{ strengthLabel(resetPasswordScore) }}</small>
               </div>
-              <label>确认新密码
-                <input v-model="confirmNewPassword" :type="showConfirmNewPassword ? 'text' : 'password'" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="再次输入新密码" />
+              <label
+                >确认新密码
+                <input
+                  v-model="confirmNewPassword"
+                  :type="showConfirmNewPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="10"
+                  maxlength="128"
+                  required
+                  placeholder="再次输入新密码"
+                />
               </label>
-              <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="account-error">两次输入的新密码不一致。</p>
+              <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="account-error">
+                两次输入的新密码不一致。
+              </p>
             </template>
             <p v-if="error" class="account-error">{{ error }}</p>
             <p v-if="notice" class="account-notice">{{ notice }}</p>
@@ -796,27 +923,58 @@ function auditLabel(event: string) {
           </form>
 
           <form v-else @submit.prevent="submit">
-            <label v-if="mode === 'register'">昵称
+            <label v-if="mode === 'register'"
+              >昵称
               <input v-model="name" autocomplete="name" maxlength="80" placeholder="你的称呼" />
             </label>
-            <label>邮箱
-              <input ref="emailInput" v-model="email" autocomplete="email" type="email" required placeholder="name@example.com" />
+            <label
+              >邮箱
+              <input
+                ref="emailInput"
+                v-model="email"
+                autocomplete="email"
+                type="email"
+                required
+                placeholder="name@example.com"
+              />
             </label>
-            <label>密码
+            <label
+              >密码
               <span class="account-password-field">
-                <input v-model="password" :type="showPassword ? 'text' : 'password'" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :minlength="mode === 'login' ? undefined : 10" maxlength="128" required placeholder="至少 10 位" />
+                <input
+                  v-model="password"
+                  :type="showPassword ? 'text' : 'password'"
+                  :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+                  :minlength="mode === 'login' ? undefined : 10"
+                  maxlength="128"
+                  required
+                  placeholder="至少 10 位"
+                />
                 <button type="button" aria-label="显示密码" @click="showPassword = !showPassword">
                   <EyeOff v-if="showPassword" :size="16" /><Eye v-else :size="16" />
                 </button>
               </span>
             </label>
             <div v-if="mode === 'register' && password" class="account-strength">
-              <span v-for="level in 3" :key="level" :class="{ filled: passwordScore >= level, strong: passwordScore === 3 }" />
+              <span
+                v-for="level in 3"
+                :key="level"
+                :class="{ filled: passwordScore >= level, strong: passwordScore === 3 }"
+              />
               <small>{{ strengthLabel(passwordScore) }}</small>
             </div>
-            <label v-if="mode === 'register'">确认密码
+            <label v-if="mode === 'register'"
+              >确认密码
               <span class="account-password-field">
-                <input v-model="confirmPassword" :type="showConfirmPassword ? 'text' : 'password'" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="再次输入密码" />
+                <input
+                  v-model="confirmPassword"
+                  :type="showConfirmPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  minlength="10"
+                  maxlength="128"
+                  required
+                  placeholder="再次输入密码"
+                />
                 <button type="button" aria-label="显示确认密码" @click="showConfirmPassword = !showConfirmPassword">
                   <EyeOff v-if="showConfirmPassword" :size="16" /><Eye v-else :size="16" />
                 </button>
@@ -831,9 +989,14 @@ function auditLabel(event: string) {
             <p v-if="error" class="account-error">{{ error }}</p>
             <p v-if="notice" class="account-notice">{{ notice }}</p>
             <button class="account-submit" type="submit" :disabled="!canSubmit">
-              <LoaderCircle v-if="busy" class="spin" :size="16" /><LogIn v-else-if="mode === 'login'" :size="16" /><UserPlus v-else :size="16" />{{ busy ? "请稍候" : mode === "login" ? "登录并同步" : "注册并开始同步" }}
+              <LoaderCircle v-if="busy" class="spin" :size="16" /><LogIn
+                v-else-if="mode === 'login'"
+                :size="16"
+              /><UserPlus v-else :size="16" />{{ busy ? "请稍候" : mode === "login" ? "登录并同步" : "注册并开始同步" }}
             </button>
-            <button v-if="mode === 'login'" class="account-text-button" type="button" @click="switchMode('forgot')">忘记密码？</button>
+            <button v-if="mode === 'login'" class="account-text-button" type="button" @click="switchMode('forgot')">
+              忘记密码？
+            </button>
           </form>
 
           <p class="account-note">未登录时仍可使用本地访客空间；登录后访客的会话、知识库和提示词会合并到账号。</p>

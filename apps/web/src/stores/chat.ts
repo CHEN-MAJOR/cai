@@ -1,7 +1,27 @@
-import type { AiModelOption, AiModelSelection, AttachmentSummary, ChatMessage, ConversationSummary, KnowledgeBaseSummary, WebSearchStatus } from "@cai/shared";
+import type {
+  AiModelOption,
+  AiModelSelection,
+  AttachmentSummary,
+  ChatMessage,
+  ConversationSummary,
+  KnowledgeBaseSummary,
+  WebSearchStatus
+} from "@cai/shared";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { bulkDeleteConversations as bulkDeleteConversationsApi, bulkUpdateConversations as bulkUpdateConversationsApi, deleteConversation, fetchAiModels, fetchConversationPage, fetchKnowledgeBases, fetchMessagePage, fetchWebSearchStatus, streamChat, updateConversation, type ConversationFilter } from "../services/api";
+import {
+  bulkDeleteConversations as bulkDeleteConversationsApi,
+  bulkUpdateConversations as bulkUpdateConversationsApi,
+  deleteConversation,
+  fetchAiModels,
+  fetchConversationPage,
+  fetchKnowledgeBases,
+  fetchMessagePage,
+  fetchWebSearchStatus,
+  streamChat,
+  updateConversation,
+  type ConversationFilter
+} from "../services/api";
 import { createBrowserId } from "../utils/id";
 import { buildActivePath, parentKey } from "../utils/messagePath";
 
@@ -13,7 +33,11 @@ const webSearchStorageKey = "cai-web-search";
 const agentStorageKey = "cai-agent";
 const MESSAGE_PAGE_SIZE = 50;
 const CONVERSATION_PAGE_SIZE = 50;
-type SendOptions = { attachments?: AttachmentSummary[]; replaceFromMessageId?: string; regenerateFromMessageId?: string };
+type SendOptions = {
+  attachments?: AttachmentSummary[];
+  replaceFromMessageId?: string;
+  regenerateFromMessageId?: string;
+};
 
 export const useChatStore = defineStore("chat", () => {
   const conversations = ref<ConversationSummary[]>([]);
@@ -57,8 +81,15 @@ export const useChatStore = defineStore("chat", () => {
 
   const activeConversation = computed(() => conversations.value.find((item) => item.id === activeConversationId.value));
   const messages = computed(() => buildActivePath(allMessages.value, branchSelections.value));
-  const selectedAiOption = computed(() => aiModels.value.find((item) => item.provider === selectedAiProvider.value && item.model === selectedAiModel.value) ?? null);
-  const selectedKnowledgeBase = computed(() => knowledgeBases.value.find((item) => item.id === selectedKnowledgeBaseId.value) ?? null);
+  const selectedAiOption = computed(
+    () =>
+      aiModels.value.find(
+        (item) => item.provider === selectedAiProvider.value && item.model === selectedAiModel.value
+      ) ?? null
+  );
+  const selectedKnowledgeBase = computed(
+    () => knowledgeBases.value.find((item) => item.id === selectedKnowledgeBaseId.value) ?? null
+  );
   const webSearchAvailable = computed(() => Boolean(webSearchStatus.value?.enabled));
 
   async function loadConversations() {
@@ -90,8 +121,9 @@ export const useChatStore = defineStore("chat", () => {
         isServiceAvailable.value = false;
         showError(error);
       }
+    } finally {
+      if (requestId === conversationRequestId) isLoadingConversations.value = false;
     }
-    finally { if (requestId === conversationRequestId) isLoadingConversations.value = false; }
   }
 
   async function loadMoreConversations() {
@@ -115,8 +147,11 @@ export const useChatStore = defineStore("chat", () => {
       conversationTotal.value = page.total;
       conversationGroupCounts.value = page.groupCounts;
       conversationUngroupedCount.value = page.ungroupedCount;
-    } catch (error) { if (requestId === conversationRequestId) showError(error); }
-    finally { isLoadingMoreConversations.value = false; }
+    } catch (error) {
+      if (requestId === conversationRequestId) showError(error);
+    } finally {
+      isLoadingMoreConversations.value = false;
+    }
   }
 
   async function setConversationFilter(filter: ConversationFilter) {
@@ -147,13 +182,15 @@ export const useChatStore = defineStore("chat", () => {
         applySelection({ provider: conversation.aiProvider, model: conversation.aiModel }, false);
         return;
       }
-      if (selectedAiProvider.value && selectedAiModel.value && hasModel(selectedAiProvider.value, selectedAiModel.value)) {
+      if (
+        selectedAiProvider.value &&
+        selectedAiModel.value &&
+        hasModel(selectedAiProvider.value, selectedAiModel.value)
+      ) {
         return;
       }
       const stored = readStoredModelSelection();
-      const candidate = stored && hasModel(stored.provider, stored.model)
-        ? stored
-        : catalog.defaultSelection;
+      const candidate = stored && hasModel(stored.provider, stored.model) ? stored : catalog.defaultSelection;
       if (candidate && hasModel(candidate.provider, candidate.model)) {
         applySelection(candidate, false);
       }
@@ -167,9 +204,10 @@ export const useChatStore = defineStore("chat", () => {
   async function selectAiModel(provider: string, model: string) {
     if (!hasModel(provider, model) || isStreaming.value) return false;
     const conversation = activeConversation.value;
-    const previous = conversation?.aiProvider && conversation.aiModel
-      ? { provider: conversation.aiProvider, model: conversation.aiModel }
-      : null;
+    const previous =
+      conversation?.aiProvider && conversation.aiModel
+        ? { provider: conversation.aiProvider, model: conversation.aiModel }
+        : null;
     applySelection({ provider, model });
     if (!conversation) return true;
     try {
@@ -263,20 +301,27 @@ export const useChatStore = defineStore("chat", () => {
       isServiceAvailable.value = true;
       applyConversationSelection(conversations.value.find((item) => item.id === conversationId));
       applyConversationKnowledgeBase(conversations.value.find((item) => item.id === conversationId));
-    } catch (error) { isServiceAvailable.value = false; showError(error); }
-    finally { isLoadingMessages.value = false; }
+    } catch (error) {
+      isServiceAvailable.value = false;
+      showError(error);
+    } finally {
+      isLoadingMessages.value = false;
+    }
   }
 
   async function loadOlderMessages() {
     const conversationId = activeConversationId.value;
     const before = olderMessagesCursor.value;
-    if (!conversationId || !before || !hasMoreMessages.value || isLoadingOlderMessages.value || isLoadingMessages.value) return;
+    if (!conversationId || !before || !hasMoreMessages.value || isLoadingOlderMessages.value || isLoadingMessages.value)
+      return;
     isLoadingOlderMessages.value = true;
     try {
       const page = await fetchMessagePage(conversationId, { limit: MESSAGE_PAGE_SIZE, before });
       const existing = new Set(allMessages.value.map((message) => message.id));
       allMessages.value = [
-        ...page.messages.filter((message) => !existing.has(message.id) && (message.role !== "assistant" || message.content.trim())),
+        ...page.messages.filter(
+          (message) => !existing.has(message.id) && (message.role !== "assistant" || message.content.trim())
+        ),
         ...allMessages.value
       ];
       hasMoreMessages.value = page.hasMore;
@@ -300,8 +345,9 @@ export const useChatStore = defineStore("chat", () => {
       if (!page.hasMore || !page.nextCursor) break;
       before = page.nextCursor;
     }
-    const path = buildActivePath(all, branchSelections.value)
-      .filter((message) => message.role !== "assistant" || message.content.trim());
+    const path = buildActivePath(all, branchSelections.value).filter(
+      (message) => message.role !== "assistant" || message.content.trim()
+    );
     return {
       title: conversations.value.find((item) => item.id === conversationId)?.title ?? "CAI 对话",
       messages: path
@@ -328,14 +374,22 @@ export const useChatStore = defineStore("chat", () => {
       await deleteConversation(conversationId);
       conversations.value = conversations.value.filter((item) => item.id !== conversationId);
       conversationTotal.value = Math.max(0, conversationTotal.value - 1);
-      if (removed?.groupId) conversationGroupCounts.value[removed.groupId] = Math.max(0, (conversationGroupCounts.value[removed.groupId] ?? 0) - 1);
+      if (removed?.groupId)
+        conversationGroupCounts.value[removed.groupId] = Math.max(
+          0,
+          (conversationGroupCounts.value[removed.groupId] ?? 0) - 1
+        );
       else if (removed) conversationUngroupedCount.value = Math.max(0, conversationUngroupedCount.value - 1);
       if (activeConversationId.value === conversationId) {
         const next = conversations.value.find((item) => !item.isArchived);
-        next ? await selectConversation(next.id) : startNewConversation();
+        if (next) await selectConversation(next.id);
+        else startNewConversation();
       }
       return true;
-    } catch (error) { showError(error); return false; }
+    } catch (error) {
+      showError(error);
+      return false;
+    }
   }
 
   async function editConversation(
@@ -345,9 +399,13 @@ export const useChatStore = defineStore("chat", () => {
     try {
       upsertConversation(await updateConversation(conversationId, updates));
       sortConversations();
-      if (updates.isFavorite !== undefined || updates.isArchived !== undefined || updates.groupId !== undefined) await loadConversations();
+      if (updates.isFavorite !== undefined || updates.isArchived !== undefined || updates.groupId !== undefined)
+        await loadConversations();
       return true;
-    } catch (error) { showError(error); return false; }
+    } catch (error) {
+      showError(error);
+      return false;
+    }
   }
 
   async function bulkUpdateConversationList(
@@ -359,7 +417,10 @@ export const useChatStore = defineStore("chat", () => {
       await bulkUpdateConversationsApi(ids, updates);
       await loadConversations();
       return true;
-    } catch (error) { showError(error); return false; }
+    } catch (error) {
+      showError(error);
+      return false;
+    }
   }
 
   async function bulkRemoveConversationList(ids: string[]) {
@@ -369,17 +430,26 @@ export const useChatStore = defineStore("chat", () => {
       if (activeConversationId.value && ids.includes(activeConversationId.value)) startNewConversation();
       await loadConversations();
       return true;
-    } catch (error) { showError(error); return false; }
+    } catch (error) {
+      showError(error);
+      return false;
+    }
   }
 
   async function sendMessage(content: string, options: SendOptions = {}) {
     const message = content.trim();
     if (!message || isStreaming.value) return;
     const visible = messages.value;
-    const replaceTarget = options.replaceFromMessageId ? allMessages.value.find((item) => item.id === options.replaceFromMessageId) : undefined;
-    const parentMessageId = replaceTarget ? replaceTarget.parentMessageId : visible.at(-1)?.id ?? null;
-    const regenerateTarget = options.regenerateFromMessageId ? allMessages.value.find((item) => item.id === options.regenerateFromMessageId) : undefined;
-    const localUser = regenerateTarget ? null : makeLocalMessage("user", message, parentMessageId, options.attachments ?? []);
+    const replaceTarget = options.replaceFromMessageId
+      ? allMessages.value.find((item) => item.id === options.replaceFromMessageId)
+      : undefined;
+    const parentMessageId = replaceTarget ? replaceTarget.parentMessageId : (visible.at(-1)?.id ?? null);
+    const regenerateTarget = options.regenerateFromMessageId
+      ? allMessages.value.find((item) => item.id === options.regenerateFromMessageId)
+      : undefined;
+    const localUser = regenerateTarget
+      ? null
+      : makeLocalMessage("user", message, parentMessageId, options.attachments ?? []);
     const assistantParentId = regenerateTarget?.id ?? localUser!.id;
     const localAssistant = makeLocalMessage("assistant", "", assistantParentId);
     const localAssistantId = localAssistant.id;
@@ -399,47 +469,54 @@ export const useChatStore = defineStore("chat", () => {
     let streamCompleted = false;
 
     try {
-      await streamChat({
-        conversationId: activeConversationId.value ?? undefined,
-        message,
-        attachmentIds: options.attachments?.map((file) => file.id),
-        parentMessageId: replaceTarget ? undefined : parentMessageId ?? undefined,
-        replaceFromMessageId: options.replaceFromMessageId,
-        regenerateFromMessageId: options.regenerateFromMessageId,
-        provider: selectedAiProvider.value || undefined,
-        model: selectedAiModel.value || undefined,
-        knowledgeBaseId: selectedKnowledgeBaseId.value,
-        webSearch: webSearchEnabled.value,
-        agent: agentEnabled.value,
-        temperature: temperature.value,
-        maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
-      }, (event) => {
-        if (event.type === "conversation") {
-          activeConversationId.value = event.conversation.id;
-          upsertConversation(event.conversation);
-          applyConversationSelection(event.conversation);
-          applyConversationKnowledgeBase(event.conversation);
-          movePendingMessages(event.conversation.id);
-        } else if (event.type === "user_message" && localUser) {
-          replaceLocalMessage(localUser.id, event.message);
-          patchMessage(localAssistantId, { parentMessageId: event.message.id });
-          branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
-          branchSelections.value[parentKey(event.message.id)] = localAssistantId;
-        } else if (event.type === "reasoning_delta") {
-          patchMessage(localAssistantId, (current) => ({ reasoningContent: (current.reasoningContent ?? "") + event.delta }));
-        } else if (event.type === "message_delta") {
-          patchMessage(localAssistantId, (current) => ({ content: current.content + event.delta }));
-        } else if (event.type === "tool_status") {
-          activeToolLabel.value = event.status === "start" ? event.label : "";
-        } else if (event.type === "message_done") {
-          streamCompleted = true;
-          activeToolLabel.value = "";
-          replaceLocalMessage(localAssistantId, event.message);
-          branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
-          isReceiving.value = false;
-        } else if (event.type === "error") showError(event.message);
-      }, controller.signal);
-      if (activeConversationId.value) syncServerMessages((await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages);
+      await streamChat(
+        {
+          conversationId: activeConversationId.value ?? undefined,
+          message,
+          attachmentIds: options.attachments?.map((file) => file.id),
+          parentMessageId: replaceTarget ? undefined : (parentMessageId ?? undefined),
+          replaceFromMessageId: options.replaceFromMessageId,
+          regenerateFromMessageId: options.regenerateFromMessageId,
+          provider: selectedAiProvider.value || undefined,
+          model: selectedAiModel.value || undefined,
+          knowledgeBaseId: selectedKnowledgeBaseId.value,
+          webSearch: webSearchEnabled.value,
+          agent: agentEnabled.value,
+          temperature: temperature.value,
+          maxTokens: maxTokens.value > 0 ? maxTokens.value : undefined
+        },
+        (event) => {
+          if (event.type === "conversation") {
+            activeConversationId.value = event.conversation.id;
+            upsertConversation(event.conversation);
+            applyConversationSelection(event.conversation);
+            applyConversationKnowledgeBase(event.conversation);
+            movePendingMessages(event.conversation.id);
+          } else if (event.type === "user_message" && localUser) {
+            replaceLocalMessage(localUser.id, event.message);
+            patchMessage(localAssistantId, { parentMessageId: event.message.id });
+            branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
+            branchSelections.value[parentKey(event.message.id)] = localAssistantId;
+          } else if (event.type === "reasoning_delta") {
+            patchMessage(localAssistantId, (current) => ({
+              reasoningContent: (current.reasoningContent ?? "") + event.delta
+            }));
+          } else if (event.type === "message_delta") {
+            patchMessage(localAssistantId, (current) => ({ content: current.content + event.delta }));
+          } else if (event.type === "tool_status") {
+            activeToolLabel.value = event.status === "start" ? event.label : "";
+          } else if (event.type === "message_done") {
+            streamCompleted = true;
+            activeToolLabel.value = "";
+            replaceLocalMessage(localAssistantId, event.message);
+            branchSelections.value[parentKey(event.message.parentMessageId)] = event.message.id;
+            isReceiving.value = false;
+          } else if (event.type === "error") showError(event.message);
+        },
+        controller.signal
+      );
+      if (activeConversationId.value)
+        syncServerMessages((await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages);
       await loadConversations();
     } catch (error) {
       if (controller.signal.aborted) {
@@ -453,7 +530,13 @@ export const useChatStore = defineStore("chat", () => {
           allMessages.value = allMessages.value.filter(
             (item) => item.id !== localUser?.id && item.id !== localAssistantId
           );
-          try { syncServerMessages((await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages); } catch { /* 保留当前失败提示 */ }
+          try {
+            syncServerMessages(
+              (await fetchMessagePage(activeConversationId.value, { limit: MESSAGE_PAGE_SIZE })).messages
+            );
+          } catch {
+            /* 保留当前失败提示 */
+          }
         } else {
           await loadConversations();
         }
@@ -470,7 +553,9 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function variantsFor(message: ChatMessage) {
-    return allMessages.value.filter((item) => item.role === message.role && item.parentMessageId === message.parentMessageId).sort((a, b) => a.variantIndex - b.variantIndex || a.createdAt.localeCompare(b.createdAt));
+    return allMessages.value
+      .filter((item) => item.role === message.role && item.parentMessageId === message.parentMessageId)
+      .sort((a, b) => a.variantIndex - b.variantIndex || a.createdAt.localeCompare(b.createdAt));
   }
   function selectVariant(message: ChatMessage) {
     branchSelections.value[parentKey(message.parentMessageId)] = message.id;
@@ -478,12 +563,19 @@ export const useChatStore = defineStore("chat", () => {
   function messageRenderKey(message: ChatMessage) {
     return messageRenderKeys.get(message.id) ?? message.id;
   }
-  function stopStreaming() { streamController?.abort(); }
+  function stopStreaming() {
+    streamController?.abort();
+  }
   function upsertConversation(conversation: ConversationSummary) {
     const index = conversations.value.findIndex((item) => item.id === conversation.id);
-    index === -1 ? conversations.value.unshift(conversation) : conversations.value.splice(index, 1, conversation);
+    if (index === -1) conversations.value.unshift(conversation);
+    else conversations.value.splice(index, 1, conversation);
   }
-  function sortConversations() { conversations.value.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.updatedAt.localeCompare(a.updatedAt)); }
+  function sortConversations() {
+    conversations.value.sort(
+      (a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.updatedAt.localeCompare(a.updatedAt)
+    );
+  }
   function replaceLocalMessage(localId: string, message: ChatMessage) {
     const index = allMessages.value.findIndex((item) => item.id === localId);
     if (index === -1) return;
@@ -492,7 +584,10 @@ export const useChatStore = defineStore("chat", () => {
     messageRenderKeys.set(message.id, renderKey);
     allMessages.value.splice(index, 1, message);
   }
-  function patchMessage(messageId: string, patch: Partial<ChatMessage> | ((message: ChatMessage) => Partial<ChatMessage>)) {
+  function patchMessage(
+    messageId: string,
+    patch: Partial<ChatMessage> | ((message: ChatMessage) => Partial<ChatMessage>)
+  ) {
     const index = allMessages.value.findIndex((item) => item.id === messageId);
     if (index === -1) return;
     const current = allMessages.value[index];
@@ -511,11 +606,16 @@ export const useChatStore = defineStore("chat", () => {
     );
   }
   function movePendingMessages(conversationId: string) {
-    allMessages.value = allMessages.value.map((message) => message.conversationId === pendingConversationId ? { ...message, conversationId } : message);
+    allMessages.value = allMessages.value.map((message) =>
+      message.conversationId === pendingConversationId ? { ...message, conversationId } : message
+    );
   }
   function clearError() {
     errorMessage.value = "";
-    if (errorTimer) { clearTimeout(errorTimer); errorTimer = undefined; }
+    if (errorTimer) {
+      clearTimeout(errorTimer);
+      errorTimer = undefined;
+    }
   }
   function showError(error: unknown) {
     clearError();
@@ -541,16 +641,79 @@ export const useChatStore = defineStore("chat", () => {
   });
 
   return {
-    activeConversation, activeConversationId, activeToolLabel, agentEnabled, aiDefaultSelection, aiModels, allMessages, buildConversationExport, bulkRemoveConversationList, bulkUpdateConversationList, conversations, clearError, conversationFilter, conversationGroupCounts, conversationGroupId, conversationTotal, conversationUngroupedCount, editConversation,
-    errorMessage, hasMoreConversations, hasMoreMessages, isLoadingAiModels, isLoadingConversations, isLoadingMoreConversations, isLoadingMessages, isLoadingOlderMessages, isReceiving, isStreaming, isServiceAvailable,
+    activeConversation,
+    activeConversationId,
+    activeToolLabel,
+    agentEnabled,
+    aiDefaultSelection,
+    aiModels,
+    allMessages,
+    buildConversationExport,
+    bulkRemoveConversationList,
+    bulkUpdateConversationList,
+    conversations,
+    clearError,
+    conversationFilter,
+    conversationGroupCounts,
+    conversationGroupId,
+    conversationTotal,
+    conversationUngroupedCount,
+    editConversation,
+    errorMessage,
+    hasMoreConversations,
+    hasMoreMessages,
+    isLoadingAiModels,
+    isLoadingConversations,
+    isLoadingMoreConversations,
+    isLoadingMessages,
+    isLoadingOlderMessages,
+    isReceiving,
+    isStreaming,
+    isServiceAvailable,
     knowledgeBases,
-    loadAiModels, loadConversations, loadKnowledgeBases, loadMoreConversations, loadOlderMessages, loadWebSearchStatus, maxTokens, messageRenderKey, messages, nextConversationOffset, removeConversation, reportError: showError, resetConversationQuery, selectAiModel, selectConversation, selectKnowledgeBase, selectVariant, selectedAiOption, selectedAiModel, selectedAiProvider, selectedKnowledgeBase, selectedKnowledgeBaseId, sendMessage,
-    setConversationFilter, setConversationGroup,
-    startNewConversation, stopStreaming, temperature, toggleAgent, toggleWebSearch, variantsFor, webSearchAvailable, webSearchEnabled, webSearchStatus
+    loadAiModels,
+    loadConversations,
+    loadKnowledgeBases,
+    loadMoreConversations,
+    loadOlderMessages,
+    loadWebSearchStatus,
+    maxTokens,
+    messageRenderKey,
+    messages,
+    nextConversationOffset,
+    removeConversation,
+    reportError: showError,
+    resetConversationQuery,
+    selectAiModel,
+    selectConversation,
+    selectKnowledgeBase,
+    selectVariant,
+    selectedAiOption,
+    selectedAiModel,
+    selectedAiProvider,
+    selectedKnowledgeBase,
+    selectedKnowledgeBaseId,
+    sendMessage,
+    setConversationFilter,
+    setConversationGroup,
+    startNewConversation,
+    stopStreaming,
+    temperature,
+    toggleAgent,
+    toggleWebSearch,
+    variantsFor,
+    webSearchAvailable,
+    webSearchEnabled,
+    webSearchStatus
   };
 });
 
-function makeLocalMessage(role: "user" | "assistant", content: string, parentMessageId: string | null, attachments: AttachmentSummary[] = []): ChatMessage {
+function makeLocalMessage(
+  role: "user" | "assistant",
+  content: string,
+  parentMessageId: string | null,
+  attachments: AttachmentSummary[] = []
+): ChatMessage {
   return {
     id: createBrowserId(),
     conversationId: pendingConversationId,
@@ -573,7 +736,8 @@ function makeLocalMessage(role: "user" | "assistant", content: string, parentMes
 }
 function normalizeError(error: unknown) {
   if (typeof error === "string") return error;
-  if (error instanceof TypeError && error.message === "Failed to fetch") return "无法连接到 AI 服务，请确认后端服务已启动。";
+  if (error instanceof TypeError && error.message === "Failed to fetch")
+    return "无法连接到 AI 服务，请确认后端服务已启动。";
   return error instanceof Error ? error.message : "请求失败，请稍后重试。";
 }
 function readStoredModelSelection(): AiModelSelection | null {

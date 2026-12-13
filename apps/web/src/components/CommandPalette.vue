@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  Clock3,
   Command,
   CornerDownLeft,
   LibraryBig,
@@ -89,11 +88,14 @@ const isSearchingConversations = ref(false);
 let conversationSearchTimer: ReturnType<typeof setTimeout> | undefined;
 let conversationSearchId = 0;
 
-const themeLabel = computed(() => ({
-  light: "当前为浅色模式",
-  dark: "当前为深色模式",
-  system: "当前跟随系统"
-})[props.currentTheme]);
+const themeLabel = computed(
+  () =>
+    ({
+      light: "当前为浅色模式",
+      dark: "当前为深色模式",
+      system: "当前跟随系统"
+    })[props.currentTheme]
+);
 
 const actionItems = computed<CommandItem[]>(() => [
   {
@@ -138,9 +140,7 @@ const normalizedQuery = computed(() => query.value.trim().toLocaleLowerCase());
 
 function matchesQuery(item: CommandItem) {
   if (!normalizedQuery.value) return true;
-  return `${item.label} ${item.description} ${item.searchText}`
-    .toLocaleLowerCase()
-    .includes(normalizedQuery.value);
+  return `${item.label} ${item.description} ${item.searchText}`.toLocaleLowerCase().includes(normalizedQuery.value);
 }
 
 const sections = computed<CommandSection[]>(() => {
@@ -156,8 +156,10 @@ const sections = computed<CommandSection[]>(() => {
     icon: MessageSquareText,
     value: conversation.id
   }));
-  const conversations = (serverConversations.value ? conversationItems : conversationItems.filter(matchesQuery))
-    .slice(0, hasQuery ? 20 : 6);
+  const conversations = (serverConversations.value ? conversationItems : conversationItems.filter(matchesQuery)).slice(
+    0,
+    hasQuery ? 20 : 6
+  );
   const prompts = props.prompts
     .map<CommandItem>((prompt) => ({
       id: `prompt-${prompt.id}`,
@@ -180,20 +182,23 @@ const sections = computed<CommandSection[]>(() => {
 
 const commandItems = computed(() => sections.value.flatMap((section) => section.items));
 const activeItem = computed(() => commandItems.value[activeIndex.value]);
-const activeDescendant = computed(() => activeItem.value ? `command-option-${activeItem.value.id}` : undefined);
+const activeDescendant = computed(() => (activeItem.value ? `command-option-${activeItem.value.id}` : undefined));
 
-watch(() => props.open, async (open) => {
-  if (!open) return;
-  if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
-  conversationSearchId += 1;
-  serverConversations.value = null;
-  isSearchingConversations.value = false;
-  query.value = "";
-  activeIndex.value = 0;
-  await nextTick();
-  searchInput.value?.focus();
-  searchInput.value?.select();
-});
+watch(
+  () => props.open,
+  async (open) => {
+    if (!open) return;
+    if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
+    conversationSearchId += 1;
+    serverConversations.value = null;
+    isSearchingConversations.value = false;
+    query.value = "";
+    activeIndex.value = 0;
+    await nextTick();
+    searchInput.value?.focus();
+    searchInput.value?.select();
+  }
+);
 
 watch(normalizedQuery, () => {
   if (conversationSearchTimer) clearTimeout(conversationSearchTimer);
@@ -314,12 +319,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <Transition name="command-palette">
       <div v-if="open" class="command-palette-backdrop" @mousedown.self="emit('close')">
-        <section
-          class="command-palette"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="command-palette-title"
-        >
+        <section class="command-palette" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
           <header class="command-palette-header">
             <div class="command-palette-search">
               <Search :size="20" aria-hidden="true" />
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
                 spellcheck="false"
                 placeholder="搜索操作、对话或提示词…"
                 @keydown="handleSearchKeydown"
-              >
+              />
               <button
                 v-if="query"
                 class="command-palette-clear"
@@ -359,12 +359,7 @@ onBeforeUnmount(() => {
             <h2 id="command-palette-title" class="command-palette-visually-hidden">命令中心</h2>
           </header>
 
-          <div
-            id="command-palette-results"
-            class="command-palette-results"
-            role="listbox"
-            aria-label="命令搜索结果"
-          >
+          <div id="command-palette-results" class="command-palette-results" role="listbox" aria-label="命令搜索结果">
             <div v-if="isSearchingConversations" class="command-palette-searching" role="status">
               <LoaderCircle class="spin" :size="14" aria-hidden="true" />
               正在搜索对话
@@ -414,8 +409,14 @@ onBeforeUnmount(() => {
 
           <footer class="command-palette-footer">
             <span class="command-palette-brand"><Command :size="14" /> 命令中心</span>
-            <span><kbd><span aria-hidden="true">↑</span><span class="command-palette-visually-hidden">上箭头</span></kbd><kbd><span aria-hidden="true">↓</span><span class="command-palette-visually-hidden">下箭头</span></kbd> 导航</span>
-            <span><kbd><CornerDownLeft :size="11" aria-hidden="true" /></kbd> 选择</span>
+            <span
+              ><kbd><span aria-hidden="true">↑</span><span class="command-palette-visually-hidden">上箭头</span></kbd
+              ><kbd><span aria-hidden="true">↓</span><span class="command-palette-visually-hidden">下箭头</span></kbd>
+              导航</span
+            >
+            <span
+              ><kbd><CornerDownLeft :size="11" aria-hidden="true" /></kbd> 选择</span
+            >
             <span><kbd>Esc</kbd> 关闭</span>
           </footer>
         </section>

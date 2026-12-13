@@ -1,9 +1,52 @@
 <script setup lang="ts">
-import type { AiConnectionTestResult, AiModelOption, AttachmentSummary, ChatMessage, ConversationGroup, ConversationSummary, PromptTemplate } from "@cai/shared";
+import type {
+  AiConnectionTestResult,
+  AiModelOption,
+  AttachmentSummary,
+  ChatMessage,
+  ConversationGroup,
+  ConversationSummary,
+  PromptTemplate
+} from "@cai/shared";
 import {
-  Archive, ArrowDown, Bot, BookOpen, Check, CircleAlert, Copy, Download, Globe, History, Library, ListChecks, LoaderCircle, Menu,
-  MessageSquarePlus, Moon, Palette, Paperclip, Pencil, RefreshCw, Save, Search, Send,
-  Settings2, Share2, Sparkles, Square, Star, Sun, Trash2, UserRound, Wrench, X, ChevronLeft, ChevronRight, ChevronDown, ChartColumn, FolderTree
+  Archive,
+  ArrowDown,
+  Bot,
+  BookOpen,
+  Check,
+  CircleAlert,
+  Copy,
+  Download,
+  Globe,
+  History,
+  Library,
+  ListChecks,
+  LoaderCircle,
+  Menu,
+  MessageSquarePlus,
+  Moon,
+  Palette,
+  Paperclip,
+  Pencil,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  Settings2,
+  Share2,
+  Sparkles,
+  Square,
+  Star,
+  Sun,
+  Trash2,
+  UserRound,
+  Wrench,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  ChartColumn,
+  FolderTree
 } from "@lucide/vue";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
@@ -31,20 +74,33 @@ import {
   type VisualPresetDraft
 } from "../utils/visualPresets";
 import {
-  createGroup, createPrompt, deleteAttachment, deleteGroup, deletePrompt, fetchGroups, fetchPrompts,
-  updateGroup, updatePrompt, uploadAttachment, fetchCurrentUser, verifyEmail, searchConversations, testAiConnection, type AuthUser
+  createGroup,
+  createPrompt,
+  deleteAttachment,
+  deleteGroup,
+  deletePrompt,
+  fetchGroups,
+  fetchPrompts,
+  updateGroup,
+  updatePrompt,
+  uploadAttachment,
+  fetchCurrentUser,
+  verifyEmail,
+  searchConversations,
+  testAiConnection,
+  type AuthUser
 } from "../services/api";
 
 const themeOptions = ["light", "dark", "system"] as const;
 const densityOptions = ["comfortable", "compact"] as const;
-type Theme = typeof themeOptions[number];
-type Density = typeof densityOptions[number];
+type Theme = (typeof themeOptions)[number];
+type Density = (typeof densityOptions)[number];
 const accentOptions = ["emerald", "blue", "violet", "coral", "rose", "champagne"] as const;
-type Accent = typeof accentOptions[number];
+type Accent = (typeof accentOptions)[number];
 const motionOptions = ["full", "subtle", "reduced"] as const;
-type MotionLevel = typeof motionOptions[number];
+type MotionLevel = (typeof motionOptions)[number];
 const visualMoodOptions = ["cyber", "fusion", "soft"] as const;
-type VisualMood = typeof visualMoodOptions[number];
+type VisualMood = (typeof visualMoodOptions)[number];
 const ACTIVE_VISUAL_PRESET_STORAGE_KEY = "cai-active-visual-preset";
 
 const accentLabels: Record<Accent, string> = {
@@ -82,7 +138,7 @@ function removeLocalPreference(key: string) {
 
 function readStoredChoice<T extends string>(key: string, options: readonly T[], fallback: T): T {
   const value = readLocalPreference(key);
-  return options.includes(value as T) ? value as T : fallback;
+  return options.includes(value as T) ? (value as T) : fallback;
 }
 
 function readStoredPercentage(key: string, fallback: number): number {
@@ -194,22 +250,31 @@ const filteredConversations = computed(() => {
   const filter = chatStore.conversationFilter;
   const groupId = chatStore.conversationGroupId;
   return source.filter((item) => {
-    const matchesSearch = serverSearchResults.value ? true : (!query || item.title.toLocaleLowerCase().includes(query));
-    const matchesFilter = filter === "favorites" ? item.isFavorite && !item.isArchived : filter === "archived" ? item.isArchived : !item.isArchived;
+    const matchesSearch = serverSearchResults.value ? true : !query || item.title.toLocaleLowerCase().includes(query);
+    const matchesFilter =
+      filter === "favorites"
+        ? item.isFavorite && !item.isArchived
+        : filter === "archived"
+          ? item.isArchived
+          : !item.isArchived;
     const matchesGroup = !groupId || item.groupId === groupId;
     return matchesSearch && matchesFilter && matchesGroup;
   });
 });
-const visibleMessages = computed(() => chatStore.messages.filter((message, index) =>
-  Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
-));
-const selectedConversationSet = computed(() => new Set(selectedConversationIds.value));
-const allVisibleSelected = computed(() =>
-  filteredConversations.value.length > 0 &&
-  filteredConversations.value.every((conversation) => selectedConversationSet.value.has(conversation.id))
+const visibleMessages = computed(() =>
+  chatStore.messages.filter(
+    (message, index) =>
+      Boolean(message.content.trim()) || (chatStore.isStreaming && index === chatStore.messages.length - 1)
+  )
 );
-const bulkFavoriteLabel = computed(() => chatStore.conversationFilter === "favorites" ? "取消" : "收藏");
-const bulkArchiveLabel = computed(() => chatStore.conversationFilter === "archived" ? "恢复" : "归档");
+const selectedConversationSet = computed(() => new Set(selectedConversationIds.value));
+const allVisibleSelected = computed(
+  () =>
+    filteredConversations.value.length > 0 &&
+    filteredConversations.value.every((conversation) => selectedConversationSet.value.has(conversation.id))
+);
+const bulkFavoriteLabel = computed(() => (chatStore.conversationFilter === "favorites" ? "取消" : "收藏"));
+const bulkArchiveLabel = computed(() => (chatStore.conversationFilter === "archived" ? "恢复" : "归档"));
 
 function snippetParts(text: string) {
   const keyword = searchQuery.value.trim();
@@ -230,8 +295,12 @@ function snippetParts(text: string) {
 }
 
 const isServerSearchActive = computed(() => serverSearchResults.value !== null);
-const canLoadMoreVisible = computed(() => isServerSearchActive.value ? serverSearchHasMore.value : chatStore.hasMoreConversations);
-const isLoadingMoreVisible = computed(() => isServerSearchActive.value ? isLoadingMoreSearch.value : chatStore.isLoadingMoreConversations);
+const canLoadMoreVisible = computed(() =>
+  isServerSearchActive.value ? serverSearchHasMore.value : chatStore.hasMoreConversations
+);
+const isLoadingMoreVisible = computed(() =>
+  isServerSearchActive.value ? isLoadingMoreSearch.value : chatStore.isLoadingMoreConversations
+);
 
 async function runServerSearch(keyword: string, requestId: number) {
   isSearchingConversations.value = true;
@@ -300,7 +369,10 @@ async function loadMoreSearchResults() {
     });
     if (requestId !== searchRequestId) return;
     const knownIds = new Set((serverSearchResults.value ?? []).map((item) => item.id));
-    serverSearchResults.value = [...(serverSearchResults.value ?? []), ...page.conversations.filter((item) => !knownIds.has(item.id))];
+    serverSearchResults.value = [
+      ...(serverSearchResults.value ?? []),
+      ...page.conversations.filter((item) => !knownIds.has(item.id))
+    ];
     serverSearchTotal.value = page.total;
     serverSearchHasMore.value = page.hasMore;
     serverSearchNextOffset.value = page.nextOffset;
@@ -316,20 +388,25 @@ function loadMoreVisibleConversations() {
   else void chatStore.loadMoreConversations();
 }
 const draftCount = computed(() => draft.value.length);
-const workspaceGroups = computed(() => groups.value.map((group) => ({
-  ...group,
-  conversationCount: chatStore.conversationGroupCounts[group.id] ?? 0
-})));
-const totalConversationCount = computed(() =>
-  chatStore.conversationUngroupedCount + Object.values(chatStore.conversationGroupCounts).reduce((total, count) => total + count, 0)
+const workspaceGroups = computed(() =>
+  groups.value.map((group) => ({
+    ...group,
+    conversationCount: chatStore.conversationGroupCounts[group.id] ?? 0
+  }))
 );
-const workspacePrompts = computed(() => cloudPrompts.value.map((prompt) => ({
-  ...prompt, isSynced: true, description: "云端同步"
-})));
-const visualPresets = computed(() => [
-  ...BUILT_IN_VISUAL_PRESETS,
-  ...customVisualPresets.value
-]);
+const totalConversationCount = computed(
+  () =>
+    chatStore.conversationUngroupedCount +
+    Object.values(chatStore.conversationGroupCounts).reduce((total, count) => total + count, 0)
+);
+const workspacePrompts = computed(() =>
+  cloudPrompts.value.map((prompt) => ({
+    ...prompt,
+    isSynced: true,
+    description: "云端同步"
+  }))
+);
+const visualPresets = computed(() => [...BUILT_IN_VISUAL_PRESETS, ...customVisualPresets.value]);
 const aiModelGroups = computed(() => {
   const groups = new Map<string, { provider: string; providerLabel: string; models: AiModelOption[] }>();
   for (const item of chatStore.aiModels) {
@@ -362,7 +439,9 @@ const providerMarks: Record<string, string> = {
 };
 const selectedProviderMark = computed(() => providerMarks[chatStore.selectedAiProvider] ?? "AI");
 const selectedProviderLabel = computed(() => chatStore.selectedAiOption?.providerLabel ?? "模型供应商");
-const selectedModelLabel = computed(() => chatStore.selectedAiOption?.label ?? (chatStore.selectedAiModel || "选择模型"));
+const selectedModelLabel = computed(
+  () => chatStore.selectedAiOption?.label ?? (chatStore.selectedAiModel || "选择模型")
+);
 const activeVisualPresetId = computed(() => {
   const matchingPresets = visualPresets.value.filter(matchesCurrentVisualPreset);
   const lastAppliedPreset = matchingPresets.find((preset) => preset.id === lastAppliedVisualPresetId.value);
@@ -389,7 +468,9 @@ async function initializeAuth() {
     const action = params.get("action");
     showAuthNotice(
       status === "success"
-        ? action === "link" ? `${providerLabel} 已绑定到当前账号。` : `${providerLabel} 登录成功。`
+        ? action === "link"
+          ? `${providerLabel} 已绑定到当前账号。`
+          : `${providerLabel} 登录成功。`
         : message || `${providerLabel} 登录失败，请重试。`,
       status !== "success"
     );
@@ -424,7 +505,9 @@ function showAuthNotice(message: string, isError = false) {
 
 function scheduleParticleField() {
   if (showParticleField.value || !particlesEnabled.value) return;
-  const activate = () => { showParticleField.value = true; };
+  const activate = () => {
+    showParticleField.value = true;
+  };
   if (typeof window.requestIdleCallback === "function") {
     window.requestIdleCallback(activate, { timeout: 2000 });
   } else {
@@ -446,7 +529,13 @@ onMounted(async () => {
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.addEventListener("change", applyPreferences);
   await initializeAuth();
-  await Promise.all([chatStore.loadAiModels(), chatStore.loadConversations(), chatStore.loadKnowledgeBases(), chatStore.loadWebSearchStatus(), loadWorkspace()]);
+  await Promise.all([
+    chatStore.loadAiModels(),
+    chatStore.loadConversations(),
+    chatStore.loadKnowledgeBases(),
+    chatStore.loadWebSearchStatus(),
+    loadWorkspace()
+  ]);
   await nextTick();
   scrollToBottom(false);
 });
@@ -459,19 +548,25 @@ onBeforeUnmount(() => {
   if (copyTimer) clearTimeout(copyTimer);
   if (presetStatusTimer) clearTimeout(presetStatusTimer);
 });
-watch(() => [chatStore.messages.length, chatStore.messages.at(-1)?.content], async () => {
-  await nextTick();
-  if (shouldAutoScroll.value) scrollToBottom(false);
-  updateScrollState();
-});
+watch(
+  () => [chatStore.messages.length, chatStore.messages.at(-1)?.content],
+  async () => {
+    await nextTick();
+    if (shouldAutoScroll.value) scrollToBottom(false);
+    updateScrollState();
+  }
+);
 watch(particlesEnabled, (enabled) => {
   if (enabled) scheduleParticleField();
 });
-watch(() => chatStore.activeConversationId, async () => {
-  shouldAutoScroll.value = true;
-  await nextTick();
-  scrollToBottom(false);
-});
+watch(
+  () => chatStore.activeConversationId,
+  async () => {
+    shouldAutoScroll.value = true;
+    await nextTick();
+    scrollToBottom(false);
+  }
+);
 watch(
   [theme, density, accent, motionLevel, visualMood, softIntensity, particlesEnabled, particleIntensity],
   applyPreferences
@@ -481,25 +576,36 @@ watch(lastAppliedVisualPresetId, (value) => {
   if (value) writeLocalPreference(ACTIVE_VISUAL_PRESET_STORAGE_KEY, value);
   else removeLocalPreference(ACTIVE_VISUAL_PRESET_STORAGE_KEY);
 });
-watch(() => chatStore.isStreaming, (streaming) => {
-  if (streaming) isModelMenuOpen.value = false;
-});
-watch(() => chatStore.activeConversationId, () => {
-  isModelMenuOpen.value = false;
-});
-watch(() => [chatStore.selectedAiProvider, chatStore.selectedAiModel], () => {
-  modelTestResult.value = null;
-});
+watch(
+  () => chatStore.isStreaming,
+  (streaming) => {
+    if (streaming) isModelMenuOpen.value = false;
+  }
+);
+watch(
+  () => chatStore.activeConversationId,
+  () => {
+    isModelMenuOpen.value = false;
+  }
+);
+watch(
+  () => [chatStore.selectedAiProvider, chatStore.selectedAiModel],
+  () => {
+    modelTestResult.value = null;
+  }
+);
 
 function matchesCurrentVisualPreset(preset: Readonly<VisualPreset>) {
-  return preset.theme === theme.value
-    && preset.density === density.value
-    && preset.accent === accent.value
-    && preset.motionLevel === motionLevel.value
-    && preset.visualMood === visualMood.value
-    && preset.softIntensity === softIntensity.value
-    && preset.particlesEnabled === particlesEnabled.value
-    && preset.particleIntensity === particleIntensity.value;
+  return (
+    preset.theme === theme.value &&
+    preset.density === density.value &&
+    preset.accent === accent.value &&
+    preset.motionLevel === motionLevel.value &&
+    preset.visualMood === visualMood.value &&
+    preset.softIntensity === softIntensity.value &&
+    preset.particlesEnabled === particlesEnabled.value &&
+    preset.particleIntensity === particleIntensity.value
+  );
 }
 
 function handlePreferenceStorageChange(event: StorageEvent) {
@@ -514,7 +620,10 @@ function handlePreferenceStorageChange(event: StorageEvent) {
   if (editingPresetId.value && !customVisualPresets.value.some((preset) => preset.id === editingPresetId.value)) {
     cancelPresetRename();
   }
-  if (lastAppliedVisualPresetId.value && !visualPresets.value.some((preset) => preset.id === lastAppliedVisualPresetId.value)) {
+  if (
+    lastAppliedVisualPresetId.value &&
+    !visualPresets.value.some((preset) => preset.id === lastAppliedVisualPresetId.value)
+  ) {
     lastAppliedVisualPresetId.value = null;
   }
 }
@@ -565,9 +674,9 @@ function applyPreferences() {
   document.documentElement.dataset.motion = motionLevel.value;
   document.documentElement.dataset.mood = visualMood.value;
   document.documentElement.dataset.particles = particlesEnabled.value ? "on" : "off";
-  document.documentElement.style.setProperty("--soft-bg-mix", `${Math.round(normalizedSoftIntensity * .16)}%`);
-  document.documentElement.style.setProperty("--soft-glow-opacity", (normalizedSoftIntensity * .0034).toFixed(2));
-  document.documentElement.style.setProperty("--soft-blur", `${Math.round(6 + normalizedSoftIntensity * .12)}px`);
+  document.documentElement.style.setProperty("--soft-bg-mix", `${Math.round(normalizedSoftIntensity * 0.16)}%`);
+  document.documentElement.style.setProperty("--soft-glow-opacity", (normalizedSoftIntensity * 0.0034).toFixed(2));
+  document.documentElement.style.setProperty("--soft-blur", `${Math.round(6 + normalizedSoftIntensity * 0.12)}px`);
   document.documentElement.style.setProperty("--particle-intensity", (normalizedParticleIntensity / 100).toFixed(2));
   writeLocalPreference("cai-theme", theme.value);
   writeLocalPreference("cai-density", density.value);
@@ -636,18 +745,17 @@ function saveVisualPreset() {
   const existingPreset = editingPresetId.value
     ? customVisualPresets.value.find((preset) => preset.id === editingPresetId.value)
     : undefined;
-  const draft: VisualPresetDraft = existingPreset
-    ? { ...existingPreset, name }
-    : currentVisualPresetDraft(name);
+  const draft: VisualPresetDraft = existingPreset ? { ...existingPreset, name } : currentVisualPresetDraft(name);
   const result = saveCustomVisualPreset(draft);
 
   if (!result.ok) {
     customVisualPresets.value = result.presets;
-    const errorMessage = result.reason === "limit-reached"
-      ? `最多保存 ${MAX_CUSTOM_VISUAL_PRESETS} 个自定义方案`
-      : result.reason === "storage-unavailable"
-        ? "当前浏览器无法保存方案"
-        : "方案名称无效";
+    const errorMessage =
+      result.reason === "limit-reached"
+        ? `最多保存 ${MAX_CUSTOM_VISUAL_PRESETS} 个自定义方案`
+        : result.reason === "storage-unavailable"
+          ? "当前浏览器无法保存方案"
+          : "方案名称无效";
     setPresetStatus(errorMessage);
     return;
   }
@@ -696,8 +804,9 @@ async function toggleModelMenu() {
   isModelMenuOpen.value = !isModelMenuOpen.value;
   if (!isModelMenuOpen.value) return;
   await nextTick();
-  const target = modelMenu.value?.querySelector<HTMLElement>(".model-option.is-active")
-    ?? modelMenu.value?.querySelector<HTMLElement>(".model-option");
+  const target =
+    modelMenu.value?.querySelector<HTMLElement>(".model-option.is-active") ??
+    modelMenu.value?.querySelector<HTMLElement>(".model-option");
   target?.focus();
 }
 
@@ -717,9 +826,7 @@ function handleKnowledgeChanged() {
 
 function modelDisplayName(provider: string | null, model: string | null) {
   if (!provider || !model) return "";
-  const option = chatStore.aiModels.find(
-    (item) => item.provider === provider && item.model === model
-  );
+  const option = chatStore.aiModels.find((item) => item.provider === provider && item.model === model);
   return option ? `${option.providerLabel} · ${option.label}` : `${provider} · ${model}`;
 }
 
@@ -747,10 +854,7 @@ async function testCurrentModel() {
   isTestingModel.value = true;
   modelTestResult.value = null;
   try {
-    modelTestResult.value = await testAiConnection(
-      chatStore.selectedAiProvider,
-      chatStore.selectedAiModel
-    );
+    modelTestResult.value = await testAiConnection(chatStore.selectedAiProvider, chatStore.selectedAiModel);
   } catch (error) {
     modelTestResult.value = {
       ok: false,
@@ -828,28 +932,30 @@ async function uploadSelectedFile(file: File) {
   const name = file.name.toLowerCase();
   const isImage = file.type.startsWith("image/") || imageExtensions.some((extension) => name.endsWith(extension));
   if (file.size > 10 * 1024 * 1024) {
-    window.alert("单个文件最大支持 10 MB。" );
+    window.alert("单个文件最大支持 10 MB。");
     return;
   }
   if (isImage && file.size > 8 * 1024 * 1024) {
-    window.alert("单张图片最大支持 8 MB。" );
+    window.alert("单张图片最大支持 8 MB。");
     return;
   }
   if (isImage && attachments.value.filter(isImageAttachment).length >= 4) {
-    window.alert("一次最多附带 4 张图片。" );
+    window.alert("一次最多附带 4 张图片。");
     return;
   }
   if (!isImage && !documentExtensions.some((extension) => name.endsWith(extension))) {
-    window.alert("支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。" );
+    window.alert("支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。");
     return;
   }
   isUploading.value = true;
   uploadProgress.value = 0;
   try {
-    attachments.value.push(await uploadAttachment(file, (value) => uploadProgress.value = value));
+    attachments.value.push(await uploadAttachment(file, (value) => (uploadProgress.value = value)));
   } catch (error) {
-    window.alert(error instanceof Error ? error.message : "文件上传失败。" );
-  } finally { isUploading.value = false; }
+    window.alert(error instanceof Error ? error.message : "文件上传失败。");
+  } finally {
+    isUploading.value = false;
+  }
 }
 
 async function attachFile(event: Event) {
@@ -887,23 +993,26 @@ async function exportConversation() {
   try {
     const snapshot = await chatStore.buildConversationExport();
     if (!snapshot || !snapshot.messages.length) return;
-    const body = snapshot.messages.map((message) => {
-      const role = message.role === "user" ? "你" : message.role === "system" ? "系统" : "CAI";
-      const sections = [`## ${role}\n\n${message.content}`];
-      if (message.attachments.length) sections.push(`**附件**：${message.attachments.map((file) => file.name).join("、")}`);
-      const sources = [
-        ...message.citations.map((citation) => `- 知识库：${citation.documentName}`),
-        ...message.webCitations.map((citation) => `- 网页：[${citation.title}](${citation.url})`)
-      ];
-      if (sources.length) sections.push(`**引用来源**\n\n${sources.join("\n")}`);
-      return `${sections.join("\n\n")}\n`;
-    }).join("\n");
+    const body = snapshot.messages
+      .map((message) => {
+        const role = message.role === "user" ? "你" : message.role === "system" ? "系统" : "CAI";
+        const sections = [`## ${role}\n\n${message.content}`];
+        if (message.attachments.length)
+          sections.push(`**附件**：${message.attachments.map((file) => file.name).join("、")}`);
+        const sources = [
+          ...message.citations.map((citation) => `- 知识库：${citation.documentName}`),
+          ...message.webCitations.map((citation) => `- 网页：[${citation.title}](${citation.url})`)
+        ];
+        if (sources.length) sections.push(`**引用来源**\n\n${sources.join("\n")}`);
+        return `${sections.join("\n\n")}\n`;
+      })
+      .join("\n");
     const markdown = `# ${snapshot.title}\n\n> 导出时间：${new Date().toLocaleString("zh-CN")}\n\n${body}`;
     const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${snapshot.title.replace(/[\\/:*?\"<>|]/g, "-").trim() || "cai-conversation"}.md`;
+    link.download = `${snapshot.title.replace(/[\\/:*?"<>|]/g, "-").trim() || "cai-conversation"}.md`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -945,7 +1054,9 @@ async function loadWorkspace() {
     [groups.value, cloudPrompts.value] = await Promise.all([fetchGroups(), fetchPrompts()]);
   } catch (error) {
     workspaceError.value = error instanceof Error ? error.message : "工作区同步失败。";
-  } finally { isWorkspaceLoading.value = false; }
+  } finally {
+    isWorkspaceLoading.value = false;
+  }
 }
 function openWorkspace(tab: "groups" | "prompts") {
   workspaceTab.value = tab;
@@ -970,8 +1081,10 @@ async function handleRenameGroup(payload: { id: string; name: string }) {
   workspaceBusyId.value = payload.id;
   try {
     const group = await updateGroup(payload.id, { name: payload.name });
-    groups.value = groups.value.map((item) => item.id === group.id ? group : item);
-  } finally { workspaceBusyId.value = null; }
+    groups.value = groups.value.map((item) => (item.id === group.id ? group : item));
+  } finally {
+    workspaceBusyId.value = null;
+  }
 }
 async function handleDeleteGroup(id: string) {
   workspaceBusyId.value = id;
@@ -980,7 +1093,9 @@ async function handleDeleteGroup(id: string) {
     groups.value = groups.value.filter((item) => item.id !== id);
     if (activeGroupId.value === id) await chatStore.setConversationGroup(null);
     else await chatStore.loadConversations();
-  } finally { workspaceBusyId.value = null; }
+  } finally {
+    workspaceBusyId.value = null;
+  }
 }
 async function moveConversationToGroup(conversation: ConversationSummary, groupId: string | null) {
   await chatStore.editConversation(conversation.id, { groupId });
@@ -991,20 +1106,34 @@ function handleConversationGroupChange(conversation: ConversationSummary, event:
   void moveConversationToGroup(conversation, value || null);
 }
 async function handleCreatePrompt(draftValue: PromptLibraryDraft) {
-  const prompt = await createPrompt({ title: draftValue.title, content: draftValue.content, category: draftValue.category || "我的" });
+  const prompt = await createPrompt({
+    title: draftValue.title,
+    content: draftValue.content,
+    category: draftValue.category || "我的"
+  });
   cloudPrompts.value.unshift(prompt);
 }
 async function handleUpdatePrompt(payload: PromptLibraryDraft & { id: string }) {
   workspaceBusyId.value = payload.id;
   try {
-    const prompt = await updatePrompt(payload.id, { title: payload.title, content: payload.content, category: payload.category || "我的" });
-    cloudPrompts.value = cloudPrompts.value.map((item) => item.id === prompt.id ? prompt : item);
-  } finally { workspaceBusyId.value = null; }
+    const prompt = await updatePrompt(payload.id, {
+      title: payload.title,
+      content: payload.content,
+      category: payload.category || "我的"
+    });
+    cloudPrompts.value = cloudPrompts.value.map((item) => (item.id === prompt.id ? prompt : item));
+  } finally {
+    workspaceBusyId.value = null;
+  }
 }
 async function handleDeletePrompt(id: string) {
   workspaceBusyId.value = id;
-  try { await deletePrompt(id); cloudPrompts.value = cloudPrompts.value.filter((item) => item.id !== id); }
-  finally { workspaceBusyId.value = null; }
+  try {
+    await deletePrompt(id);
+    cloudPrompts.value = cloudPrompts.value.filter((item) => item.id !== id);
+  } finally {
+    workspaceBusyId.value = null;
+  }
 }
 function handleUseCloudPrompt(prompt: CloudPromptLibraryItem) {
   usePrompt(prompt.content);
@@ -1038,12 +1167,16 @@ async function copyMessage(id: string, content: string) {
     await navigator.clipboard.writeText(content);
     copiedMessageId.value = id;
     if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => copiedMessageId.value = null, 1800);
-  } catch { chatStore.clearError(); }
+    copyTimer = setTimeout(() => (copiedMessageId.value = null), 1800);
+  } catch {
+    chatStore.clearError();
+  }
 }
 function formatMessageTime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 function requestDelete(conversation: ConversationSummary) {
   pendingDelete.value = conversation;
@@ -1084,17 +1217,24 @@ function handleConversationClick(conversation: ConversationSummary) {
   if (isSelectingConversations.value) toggleConversationSelection(conversation.id);
   else selectConversation(conversation.id);
 }
-async function applyBulkConversationUpdate(updates: { isFavorite?: boolean; isArchived?: boolean; groupId?: string | null }) {
+async function applyBulkConversationUpdate(updates: {
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  groupId?: string | null;
+}) {
   const ids = [...selectedConversationIds.value];
   if (!ids.length || isBulkBusy.value) return;
   isBulkBusy.value = true;
   try {
     const ok = await chatStore.bulkUpdateConversationList(ids, updates);
     if (!ok) return;
-    if (updates.isArchived === true && chatStore.activeConversationId && ids.includes(chatStore.activeConversationId)) startNewConversation();
+    if (updates.isArchived === true && chatStore.activeConversationId && ids.includes(chatStore.activeConversationId))
+      startNewConversation();
     resetConversationSelection();
     if (isServerSearchActive.value) refreshServerSearch();
-  } finally { isBulkBusy.value = false; }
+  } finally {
+    isBulkBusy.value = false;
+  }
 }
 function bulkFavoriteConversations() {
   void applyBulkConversationUpdate({ isFavorite: chatStore.conversationFilter !== "favorites" });
@@ -1146,9 +1286,7 @@ function messageVariants(message: ChatMessage) {
   return chatStore.variantsFor(message);
 }
 function isActiveStreamingMessage(message: ChatMessage) {
-  return chatStore.isReceiving
-    && message.role === "assistant"
-    && message.id === chatStore.messages.at(-1)?.id;
+  return chatStore.isReceiving && message.role === "assistant" && message.id === chatStore.messages.at(-1)?.id;
 }
 function variantPosition(message: ChatMessage) {
   return messageVariants(message).findIndex((item) => item.id === message.id);
@@ -1173,7 +1311,7 @@ async function confirmDelete() {
   deleteError.value = "";
   try {
     if (bulkIds) {
-      if (!await chatStore.bulkRemoveConversationList(bulkIds)) {
+      if (!(await chatStore.bulkRemoveConversationList(bulkIds))) {
         deleteError.value = chatStore.errorMessage || "批量删除失败，请稍后重试。";
         return;
       }
@@ -1188,7 +1326,7 @@ async function confirmDelete() {
       return;
     }
     if (!conversation) return;
-    if (!await chatStore.removeConversation(conversation.id)) {
+    if (!(await chatStore.removeConversation(conversation.id))) {
       deleteError.value = chatStore.errorMessage || "删除失败，请稍后重试。";
       return;
     }
@@ -1198,13 +1336,22 @@ async function confirmDelete() {
     }
     deleteDialog.value?.close();
     pendingDelete.value = null;
-  } finally { isDeleting.value = false; }
+  } finally {
+    isDeleting.value = false;
+  }
 }
 </script>
 
 <template>
   <main class="app-shell">
-    <Transition name="sidebar-fade"><button v-if="isSidebarOpen" class="sidebar-backdrop" type="button" aria-label="关闭会话列表" @click="isSidebarOpen = false" /></Transition>
+    <Transition name="sidebar-fade"
+      ><button
+        v-if="isSidebarOpen"
+        class="sidebar-backdrop"
+        type="button"
+        aria-label="关闭会话列表"
+        @click="isSidebarOpen = false"
+    /></Transition>
     <aside class="sidebar" :class="{ open: isSidebarOpen }">
       <div class="sidebar-hud" aria-hidden="true">
         <span class="sidebar-hud-grid" />
@@ -1216,53 +1363,257 @@ async function confirmDelete() {
       </div>
       <div class="sidebar-header">
         <div class="brand-mark"><span class="brand-orbit" aria-hidden="true" /><Sparkles :size="20" /></div>
-        <div class="brand-copy"><h1>CAI</h1><p><span class="brand-live-dot" /> NEURAL WORKSPACE</p></div>
-        <button class="mobile-close icon-button" type="button" aria-label="关闭侧栏" @click="isSidebarOpen = false"><X :size="20" /></button>
+        <div class="brand-copy">
+          <h1>CAI</h1>
+          <p><span class="brand-live-dot" /> NEURAL WORKSPACE</p>
+        </div>
+        <button class="mobile-close icon-button" type="button" aria-label="关闭侧栏" @click="isSidebarOpen = false">
+          <X :size="20" />
+        </button>
       </div>
-      <button class="new-chat-button" type="button" @click="startNewConversation"><span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span><kbd>⌘ K</kbd></button>
+      <button class="new-chat-button" type="button" @click="startNewConversation">
+        <span class="new-chat-scan" aria-hidden="true" /><MessageSquarePlus :size="18" /><span>开启新对话</span
+        ><kbd>⌘ K</kbd>
+      </button>
       <div class="conversation-section">
-        <div class="section-heading"><p class="section-label">{{ isSelectingConversations ? `已选择 ${selectedConversationIds.length} 个` : activeGroupId ? groups.find(item => item.id === activeGroupId)?.name : '对话历史' }}</p><button v-if="!isSelectingConversations && chatStore.conversations.length" class="section-tool" type="button" title="批量管理会话" @click="enterConversationSelection"><ListChecks :size="14" /></button><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')"><FolderTree :size="14" /></button><span>{{ isServerSearchActive ? serverSearchTotal : chatStore.conversationTotal }}</span></div>
-        <div class="conversation-filters"><button type="button" :class="{ active: chatStore.conversationFilter === 'active' }" @click="chatStore.setConversationFilter('active')">最近</button><button type="button" :class="{ active: chatStore.conversationFilter === 'favorites' }" @click="chatStore.setConversationFilter('favorites')">收藏</button><button type="button" :class="{ active: chatStore.conversationFilter === 'archived' }" @click="chatStore.setConversationFilter('archived')">归档</button></div>
+        <div class="section-heading">
+          <p class="section-label">
+            {{
+              isSelectingConversations
+                ? `已选择 ${selectedConversationIds.length} 个`
+                : activeGroupId
+                  ? groups.find((item) => item.id === activeGroupId)?.name
+                  : "对话历史"
+            }}
+          </p>
+          <button
+            v-if="!isSelectingConversations && chatStore.conversations.length"
+            class="section-tool"
+            type="button"
+            title="批量管理会话"
+            @click="enterConversationSelection"
+          >
+            <ListChecks :size="14" /></button
+          ><button class="section-tool" type="button" title="管理分组" @click="openWorkspace('groups')">
+            <FolderTree :size="14" /></button
+          ><span>{{ isServerSearchActive ? serverSearchTotal : chatStore.conversationTotal }}</span>
+        </div>
+        <div class="conversation-filters">
+          <button
+            type="button"
+            :class="{ active: chatStore.conversationFilter === 'active' }"
+            @click="chatStore.setConversationFilter('active')"
+          >
+            最近</button
+          ><button
+            type="button"
+            :class="{ active: chatStore.conversationFilter === 'favorites' }"
+            @click="chatStore.setConversationFilter('favorites')"
+          >
+            收藏</button
+          ><button
+            type="button"
+            :class="{ active: chatStore.conversationFilter === 'archived' }"
+            @click="chatStore.setConversationFilter('archived')"
+          >
+            归档
+          </button>
+        </div>
         <label v-if="chatStore.conversations.length" class="conversation-search">
-          <LoaderCircle v-if="isSearchingConversations" class="spin" :size="15" /><Search v-else :size="15" /><input v-model="searchQuery" type="search" placeholder="搜索对话或消息…" aria-label="搜索对话或消息" />
-          <button v-if="searchQuery" type="button" aria-label="清除搜索" @click="searchQuery = ''"><X :size="14" /></button>
+          <LoaderCircle v-if="isSearchingConversations" class="spin" :size="15" /><Search v-else :size="15" /><input
+            v-model="searchQuery"
+            type="search"
+            placeholder="搜索对话或消息…"
+            aria-label="搜索对话或消息"
+          />
+          <button v-if="searchQuery" type="button" aria-label="清除搜索" @click="searchQuery = ''">
+            <X :size="14" />
+          </button>
         </label>
         <div class="conversation-list">
-          <div v-if="chatStore.isLoadingConversations" class="sidebar-loading"><LoaderCircle class="spin" :size="18" /> 正在加载</div>
-          <div v-else-if="!chatStore.conversations.length" class="no-conversations"><MessageSquarePlus :size="20" /><span>还没有历史对话</span><small>发送第一条消息开始探索</small></div>
+          <div v-if="chatStore.isLoadingConversations" class="sidebar-loading">
+            <LoaderCircle class="spin" :size="18" /> 正在加载
+          </div>
+          <div v-else-if="!chatStore.conversations.length" class="no-conversations">
+            <MessageSquarePlus :size="20" /><span>还没有历史对话</span><small>发送第一条消息开始探索</small>
+          </div>
           <p v-else-if="!filteredConversations.length" class="no-results">没有找到匹配的对话或消息</p>
           <TransitionGroup name="conversation-list">
-          <div v-for="conversation in filteredConversations" :key="conversation.id" class="conversation-item" :class="{ active: conversation.id === chatStore.activeConversationId, selecting: isSelectingConversations, selected: selectedConversationSet.has(conversation.id) }">
-            <label v-if="isSelectingConversations" class="conversation-checkbox" @click.stop><input type="checkbox" :checked="selectedConversationSet.has(conversation.id)" :aria-label="`选择 ${conversation.title}`" @change="toggleConversationSelection(conversation.id)" /><span aria-hidden="true"><Check :size="12" /></span></label>
-            <button class="conversation-select" type="button" @dblclick="!isSelectingConversations && renameConversation(conversation)" @click="handleConversationClick(conversation)"><span><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span><small>{{ new Date(conversation.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' }) }}</small><small v-if="conversation.searchSnippet" class="conversation-snippet"><span v-for="(part, partIndex) in snippetParts(conversation.searchSnippet)" :key="partIndex" :class="{ match: part.match }">{{ part.text }}</span></small></button>
-            <div v-if="!isSelectingConversations" class="conversation-actions"><label class="group-move" title="移动到分组"><FolderTree :size="14" /><select :value="conversation.groupId || ''" @click.stop @change="handleConversationGroupChange(conversation, $event)"><option value="">未分组</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label><button class="icon-button" :title="conversation.isFavorite ? '取消收藏' : '收藏'" type="button" @click.stop="toggleFavorite(conversation)"><Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button><button class="icon-button" :title="conversation.isArchived ? '移出归档' : '归档'" type="button" @click.stop="toggleArchive(conversation)"><Archive :size="14" /></button><button class="icon-button delete-button" title="删除对话" type="button" @click.stop="requestDelete(conversation)"><Trash2 :size="14" /></button></div>
-          </div>
+            <div
+              v-for="conversation in filteredConversations"
+              :key="conversation.id"
+              class="conversation-item"
+              :class="{
+                active: conversation.id === chatStore.activeConversationId,
+                selecting: isSelectingConversations,
+                selected: selectedConversationSet.has(conversation.id)
+              }"
+            >
+              <label v-if="isSelectingConversations" class="conversation-checkbox" @click.stop
+                ><input
+                  type="checkbox"
+                  :checked="selectedConversationSet.has(conversation.id)"
+                  :aria-label="`选择 ${conversation.title}`"
+                  @change="toggleConversationSelection(conversation.id)" /><span aria-hidden="true"
+                  ><Check :size="12" /></span
+              ></label>
+              <button
+                class="conversation-select"
+                type="button"
+                @dblclick="!isSelectingConversations && renameConversation(conversation)"
+                @click="handleConversationClick(conversation)"
+              >
+                <span
+                  ><Star v-if="conversation.isFavorite" :size="11" fill="currentColor" />{{ conversation.title }}</span
+                ><small>{{
+                  new Date(conversation.updatedAt).toLocaleDateString("zh-CN", { month: "short", day: "numeric" })
+                }}</small
+                ><small v-if="conversation.searchSnippet" class="conversation-snippet"
+                  ><span
+                    v-for="(part, partIndex) in snippetParts(conversation.searchSnippet)"
+                    :key="partIndex"
+                    :class="{ match: part.match }"
+                    >{{ part.text }}</span
+                  ></small
+                >
+              </button>
+              <div v-if="!isSelectingConversations" class="conversation-actions">
+                <label class="group-move" title="移动到分组"
+                  ><FolderTree :size="14" /><select
+                    :value="conversation.groupId || ''"
+                    @click.stop
+                    @change="handleConversationGroupChange(conversation, $event)"
+                  >
+                    <option value="">未分组</option>
+                    <option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option>
+                  </select></label
+                ><button
+                  class="icon-button"
+                  :title="conversation.isFavorite ? '取消收藏' : '收藏'"
+                  type="button"
+                  @click.stop="toggleFavorite(conversation)"
+                >
+                  <Star :size="14" :fill="conversation.isFavorite ? 'currentColor' : 'none'" /></button
+                ><button
+                  class="icon-button"
+                  :title="conversation.isArchived ? '移出归档' : '归档'"
+                  type="button"
+                  @click.stop="toggleArchive(conversation)"
+                >
+                  <Archive :size="14" /></button
+                ><button
+                  class="icon-button delete-button"
+                  title="删除对话"
+                  type="button"
+                  @click.stop="requestDelete(conversation)"
+                >
+                  <Trash2 :size="14" />
+                </button>
+              </div>
+            </div>
           </TransitionGroup>
-          <button v-if="canLoadMoreVisible" class="conversation-load-more" type="button" :disabled="isLoadingMoreVisible" @click="loadMoreVisibleConversations">
+          <button
+            v-if="canLoadMoreVisible"
+            class="conversation-load-more"
+            type="button"
+            :disabled="isLoadingMoreVisible"
+            @click="loadMoreVisibleConversations"
+          >
             <LoaderCircle v-if="isLoadingMoreVisible" class="spin" :size="15" />
             <ChevronDown v-else :size="15" />
-            <span>{{ isLoadingMoreVisible ? '正在加载' : isServerSearchActive ? '加载更多搜索结果' : '加载更多会话' }}</span>
+            <span>{{
+              isLoadingMoreVisible ? "正在加载" : isServerSearchActive ? "加载更多搜索结果" : "加载更多会话"
+            }}</span>
           </button>
         </div>
         <div v-if="isSelectingConversations" class="conversation-bulk" role="toolbar" aria-label="批量操作">
           <div class="bulk-head">
             <span>已选 {{ selectedConversationIds.length }} 个</span>
             <LoaderCircle v-if="isBulkBusy" class="spin" :size="13" aria-hidden="true" />
-            <button type="button" :disabled="isBulkBusy || !filteredConversations.length" @click="toggleSelectAllVisible">{{ allVisibleSelected ? "取消全选" : "全选" }}</button>
+            <button
+              type="button"
+              :disabled="isBulkBusy || !filteredConversations.length"
+              @click="toggleSelectAllVisible"
+            >
+              {{ allVisibleSelected ? "取消全选" : "全选" }}
+            </button>
             <button type="button" :disabled="isBulkBusy" @click="cancelConversationSelection">完成</button>
           </div>
           <div class="bulk-actions">
-            <button type="button" :disabled="!selectedConversationIds.length || isBulkBusy" :title="bulkFavoriteLabel === '取消' ? '取消收藏所选会话' : '收藏所选会话'" @click="bulkFavoriteConversations"><Star :size="14" /><span>{{ bulkFavoriteLabel }}</span></button>
-            <button type="button" :disabled="!selectedConversationIds.length || isBulkBusy" :title="bulkArchiveLabel === '恢复' ? '移出归档所选会话' : '归档所选会话'" @click="bulkArchiveConversations"><Archive :size="14" /><span>{{ bulkArchiveLabel }}</span></button>
-            <label class="bulk-group" :class="{ disabled: !selectedConversationIds.length || isBulkBusy }" title="移动所选会话到分组"><FolderTree :size="14" /><span>移动</span><select v-model="bulkGroupId" :disabled="!selectedConversationIds.length || isBulkBusy" aria-label="移动到分组" @change="handleBulkGroupChange"><option value="">移动</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
-            <button type="button" class="danger" :disabled="!selectedConversationIds.length || isBulkBusy" title="删除所选会话" @click="requestBulkDelete"><Trash2 :size="14" /><span>删除</span></button>
+            <button
+              type="button"
+              :disabled="!selectedConversationIds.length || isBulkBusy"
+              :title="bulkFavoriteLabel === '取消' ? '取消收藏所选会话' : '收藏所选会话'"
+              @click="bulkFavoriteConversations"
+            >
+              <Star :size="14" /><span>{{ bulkFavoriteLabel }}</span>
+            </button>
+            <button
+              type="button"
+              :disabled="!selectedConversationIds.length || isBulkBusy"
+              :title="bulkArchiveLabel === '恢复' ? '移出归档所选会话' : '归档所选会话'"
+              @click="bulkArchiveConversations"
+            >
+              <Archive :size="14" /><span>{{ bulkArchiveLabel }}</span>
+            </button>
+            <label
+              class="bulk-group"
+              :class="{ disabled: !selectedConversationIds.length || isBulkBusy }"
+              title="移动所选会话到分组"
+              ><FolderTree :size="14" /><span>移动</span
+              ><select
+                v-model="bulkGroupId"
+                :disabled="!selectedConversationIds.length || isBulkBusy"
+                aria-label="移动到分组"
+                @change="handleBulkGroupChange"
+              >
+                <option value="">移动</option>
+                <option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option>
+              </select></label
+            >
+            <button
+              type="button"
+              class="danger"
+              :disabled="!selectedConversationIds.length || isBulkBusy"
+              title="删除所选会话"
+              @click="requestBulkDelete"
+            >
+              <Trash2 :size="14" /><span>删除</span>
+            </button>
           </div>
         </div>
       </div>
       <div class="sidebar-bottom">
-        <button class="usage-link" type="button" @click="isUsageOpen = true; isSidebarOpen = false"><ChartColumn :size="15" /><span>用量统计</span><small>本周</small></button>
-        <p class="service-state" :class="{ offline: chatStore.isServiceAvailable === false }"><span class="service-radar" aria-hidden="true"><i /><b /></span><span class="service-copy"><small>SYSTEM LINK</small>{{ chatStore.isServiceAvailable === null ? "正在连接" : chatStore.isServiceAvailable ? "服务运行正常" : "服务暂未连接" }}</span></p>
-        <button class="profile-card" type="button" @click="isAccountOpen = true"><span class="profile-scan" aria-hidden="true" /><span class="profile-avatar"><UserRound :size="16" /></span><span class="profile-copy"><strong>{{ currentUser?.name || '本地访客' }}</strong><small>{{ currentUser ? '云同步已开启' : '登录以跨设备同步' }}</small></span><Settings2 :size="17" /></button>
+        <button
+          class="usage-link"
+          type="button"
+          @click="
+            isUsageOpen = true;
+            isSidebarOpen = false;
+          "
+        >
+          <ChartColumn :size="15" /><span>用量统计</span><small>本周</small>
+        </button>
+        <p class="service-state" :class="{ offline: chatStore.isServiceAvailable === false }">
+          <span class="service-radar" aria-hidden="true"><i /><b /></span
+          ><span class="service-copy"
+            ><small>SYSTEM LINK</small
+            >{{
+              chatStore.isServiceAvailable === null
+                ? "正在连接"
+                : chatStore.isServiceAvailable
+                  ? "服务运行正常"
+                  : "服务暂未连接"
+            }}</span
+          >
+        </p>
+        <button class="profile-card" type="button" @click="isAccountOpen = true">
+          <span class="profile-scan" aria-hidden="true" /><span class="profile-avatar"><UserRound :size="16" /></span
+          ><span class="profile-copy"
+            ><strong>{{ currentUser?.name || "本地访客" }}</strong
+            ><small>{{ currentUser ? "云同步已开启" : "登录以跨设备同步" }}</small></span
+          ><Settings2 :size="17" />
+        </button>
       </div>
     </aside>
 
@@ -1284,11 +1635,29 @@ async function confirmDelete() {
         <span class="chat-hud-node node-three" />
       </div>
       <header class="chat-header" :class="{ 'model-menu-open': isModelMenuOpen }">
-        <button class="menu-button icon-button" type="button" aria-label="打开会话列表" @click="isSidebarOpen = true"><Menu :size="21" /></button>
-        <div class="header-copy"><p class="eyebrow">AI 智能助手</p><h2>{{ chatStore.activeConversation?.title ?? "新对话" }}</h2></div>
+        <button class="menu-button icon-button" type="button" aria-label="打开会话列表" @click="isSidebarOpen = true">
+          <Menu :size="21" />
+        </button>
+        <div class="header-copy">
+          <p class="eyebrow">AI 智能助手</p>
+          <h2>{{ chatStore.activeConversation?.title ?? "新对话" }}</h2>
+        </div>
         <div v-if="chatStore.aiModels.length" ref="modelPicker" class="model-picker-wrap">
-          <button ref="modelPickerTrigger" class="model-picker" :class="{ open: isModelMenuOpen }" type="button" :disabled="chatStore.isStreaming" :aria-expanded="isModelMenuOpen" aria-haspopup="dialog" :aria-label="`当前模型：${selectedProviderLabel} ${selectedModelLabel}`" title="切换当前对话使用的模型" @click.stop="toggleModelMenu">
-            <span class="model-provider-mark" :data-provider="chatStore.selectedAiProvider" aria-hidden="true">{{ selectedProviderMark }}</span>
+          <button
+            ref="modelPickerTrigger"
+            class="model-picker"
+            :class="{ open: isModelMenuOpen }"
+            type="button"
+            :disabled="chatStore.isStreaming"
+            :aria-expanded="isModelMenuOpen"
+            aria-haspopup="dialog"
+            :aria-label="`当前模型：${selectedProviderLabel} ${selectedModelLabel}`"
+            title="切换当前对话使用的模型"
+            @click.stop="toggleModelMenu"
+          >
+            <span class="model-provider-mark" :data-provider="chatStore.selectedAiProvider" aria-hidden="true">{{
+              selectedProviderMark
+            }}</span>
             <span class="model-picker-copy" aria-hidden="true">
               <small>{{ selectedProviderLabel }}</small>
               <strong>{{ selectedModelLabel }}</strong>
@@ -1297,152 +1666,720 @@ async function confirmDelete() {
           </button>
           <Transition name="model-menu">
             <div v-if="isModelMenuOpen" ref="modelMenu" class="model-menu" role="dialog" aria-label="模型设置">
-              <div class="model-menu-head"><span>选择模型</span><small>{{ chatStore.aiModels.length }} 个可用</small></div>
-              <div class="model-menu-list" role="listbox" aria-label="选择模型">
-              <div v-for="group in aiModelGroups" :key="group.provider" class="model-menu-group" role="group" :aria-label="group.providerLabel">
-                <div class="model-menu-group-head"><span class="model-menu-provider-mark" :data-provider="group.provider" aria-hidden="true">{{ providerMarks[group.provider] ?? "AI" }}</span><span>{{ group.providerLabel }}</span><small>{{ group.models.length }}</small></div>
-                <button v-for="item in group.models" :key="`${item.provider}::${item.model}`" class="model-option" :class="{ 'is-active': isActiveModel(item) }" type="button" role="option" :aria-selected="isActiveModel(item)" @click="chooseModel(item)">
-                  <span class="model-option-copy"><strong>{{ item.label }}</strong><small v-if="item.label !== item.model">{{ item.model }}</small></span>
-                  <span class="model-option-tags"><em v-if="item.isDefault">默认</em><Check v-if="isActiveModel(item)" :size="15" /></span>
-                </button>
+              <div class="model-menu-head">
+                <span>选择模型</span><small>{{ chatStore.aiModels.length }} 个可用</small>
               </div>
+              <div class="model-menu-list" role="listbox" aria-label="选择模型">
+                <div
+                  v-for="group in aiModelGroups"
+                  :key="group.provider"
+                  class="model-menu-group"
+                  role="group"
+                  :aria-label="group.providerLabel"
+                >
+                  <div class="model-menu-group-head">
+                    <span class="model-menu-provider-mark" :data-provider="group.provider" aria-hidden="true">{{
+                      providerMarks[group.provider] ?? "AI"
+                    }}</span><span>{{ group.providerLabel }}</span
+                    ><small>{{ group.models.length }}</small>
+                  </div>
+                  <button
+                    v-for="item in group.models"
+                    :key="`${item.provider}::${item.model}`"
+                    class="model-option"
+                    :class="{ 'is-active': isActiveModel(item) }"
+                    type="button"
+                    role="option"
+                    :aria-selected="isActiveModel(item)"
+                    @click="chooseModel(item)"
+                  >
+                    <span class="model-option-copy"
+                      ><strong>{{ item.label }}</strong
+                      ><small v-if="item.label !== item.model">{{ item.model }}</small></span
+                    >
+                    <span class="model-option-tags"
+                      ><em v-if="item.isDefault">默认</em><Check v-if="isActiveModel(item)" :size="15"
+                    /></span>
+                  </button>
+                </div>
               </div>
               <details class="model-menu-params">
                 <summary><Settings2 :size="13" /><span>参数与连接测试</span></summary>
                 <div class="model-param-row">
-                  <label for="model-temperature">温度 <output>{{ Number(chatStore.temperature).toFixed(1) }}</output></label>
-                  <input id="model-temperature" v-model.number="chatStore.temperature" type="range" min="0" max="2" step="0.1" />
+                  <label for="model-temperature"
+                    >温度 <output>{{ Number(chatStore.temperature).toFixed(1) }}</output></label
+                  >
+                  <input
+                    id="model-temperature"
+                    v-model.number="chatStore.temperature"
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.1"
+                  />
                 </div>
                 <div class="model-param-row">
                   <label for="model-max-tokens">最大输出 <small>0 为默认</small></label>
-                  <input id="model-max-tokens" v-model.number="chatStore.maxTokens" type="number" min="0" max="100000" step="256" />
+                  <input
+                    id="model-max-tokens"
+                    v-model.number="chatStore.maxTokens"
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="256"
+                  />
                 </div>
                 <button class="model-test-button" type="button" :disabled="isTestingModel" @click="testCurrentModel">
                   <LoaderCircle v-if="isTestingModel" class="spin" :size="13" />
                   <RefreshCw v-else :size="13" />
                   <span>{{ isTestingModel ? "正在测试" : "测试当前模型连接" }}</span>
                 </button>
-                <p v-if="modelTestResult" class="model-test-result" :class="{ error: !modelTestResult.ok }">{{ modelTestResult.message }}<span v-if="modelTestResult.ok"> · {{ modelTestResult.latencyMs }}ms</span></p>
+                <p v-if="modelTestResult" class="model-test-result" :class="{ error: !modelTestResult.ok }">
+                  {{ modelTestResult.message
+                  }}<span v-if="modelTestResult.ok"> · {{ modelTestResult.latencyMs }}ms</span>
+                </p>
               </details>
             </div>
           </Transition>
         </div>
-        <span class="status-pill" :class="{ streaming: chatStore.isStreaming, offline: chatStore.isServiceAvailable === false }"><LoaderCircle v-if="chatStore.isStreaming" class="spin" :size="14" /><span v-else class="status-dot" />{{ chatStore.isStreaming ? "正在思考" : chatStore.isServiceAvailable === false ? "离线" : "在线" }}</span>
-        <button class="header-settings icon-button" type="button" title="用量统计" @click="isUsageOpen = true"><ChartColumn :size="19" /></button>
-        <button class="header-settings icon-button" type="button" title="工作区资料库" @click="openWorkspace('prompts')"><Library :size="19" /></button>
-        <button v-if="chatStore.activeConversationId && chatStore.messages.length" class="header-settings share-button icon-button" type="button" title="分享对话" aria-label="分享对话" @click="isShareOpen = true"><Share2 :size="19" /></button>
-        <button v-if="chatStore.messages.length" class="header-settings icon-button" type="button" title="导出 Markdown" :disabled="isExportingConversation || chatStore.isStreaming" @click="exportConversation"><LoaderCircle v-if="isExportingConversation" class="spin" :size="19" /><Download v-else :size="19" /></button>
-        <button ref="settingsTrigger" class="header-settings personalize-button icon-button" type="button" title="个性化设置" aria-label="打开个性化设置" @click="isSettingsOpen = true"><Settings2 :size="19" /></button>
+        <span
+          class="status-pill"
+          :class="{ streaming: chatStore.isStreaming, offline: chatStore.isServiceAvailable === false }"
+          ><LoaderCircle v-if="chatStore.isStreaming" class="spin" :size="14" /><span v-else class="status-dot" />{{
+            chatStore.isStreaming ? "正在思考" : chatStore.isServiceAvailable === false ? "离线" : "在线"
+          }}</span
+        >
+        <button class="header-settings icon-button" type="button" title="用量统计" @click="isUsageOpen = true">
+          <ChartColumn :size="19" />
+        </button>
+        <button
+          class="header-settings icon-button"
+          type="button"
+          title="工作区资料库"
+          @click="openWorkspace('prompts')"
+        >
+          <Library :size="19" />
+        </button>
+        <button
+          v-if="chatStore.activeConversationId && chatStore.messages.length"
+          class="header-settings share-button icon-button"
+          type="button"
+          title="分享对话"
+          aria-label="分享对话"
+          @click="isShareOpen = true"
+        >
+          <Share2 :size="19" />
+        </button>
+        <button
+          v-if="chatStore.messages.length"
+          class="header-settings icon-button"
+          type="button"
+          title="导出 Markdown"
+          :disabled="isExportingConversation || chatStore.isStreaming"
+          @click="exportConversation"
+        >
+          <LoaderCircle v-if="isExportingConversation" class="spin" :size="19" /><Download v-else :size="19" />
+        </button>
+        <button
+          ref="settingsTrigger"
+          class="header-settings personalize-button icon-button"
+          type="button"
+          title="个性化设置"
+          aria-label="打开个性化设置"
+          @click="isSettingsOpen = true"
+        >
+          <Settings2 :size="19" />
+        </button>
       </header>
 
       <div ref="messageList" class="message-list" aria-live="polite" @scroll="updateScrollState">
-        <div v-if="chatStore.isLoadingMessages" class="loading-state"><LoaderCircle class="spin" :size="24" /><span>正在加载对话</span></div>
+        <div v-if="chatStore.isLoadingMessages" class="loading-state">
+          <LoaderCircle class="spin" :size="24" /><span>正在加载对话</span>
+        </div>
         <div v-else-if="!chatStore.messages.length" class="empty-state">
           <div class="welcome-badge"><Sparkles :size="14" /> 为你准备好了</div>
           <h3>今天想一起完成什么？</h3>
           <p>从一个想法开始。帮你分析问题、创作内容、梳理方案，让复杂的事情变得简单。</p>
-          <div class="suggestion-list"><button v-for="item in suggestions" :key="item.title" type="button" @click="chooseSuggestion(item.prompt)"><span>{{ item.icon }}</span><strong>{{ item.title }}</strong><small>{{ item.prompt }}</small></button></div>
-        </div>
-        <button v-if="chatStore.hasMoreMessages" type="button" class="load-older-messages" :disabled="chatStore.isLoadingOlderMessages" @click="loadOlderMessages"><LoaderCircle v-if="chatStore.isLoadingOlderMessages" class="spin" :size="14" /><History v-else :size="14" />{{ chatStore.isLoadingOlderMessages ? "正在加载" : "加载更早的消息" }}</button>
-        <TransitionGroup name="message-list">
-        <article v-for="message in visibleMessages" :key="chatStore.messageRenderKey(message)" class="message-row" :class="message.role">
-          <div v-if="message.role !== 'user'" class="message-avatar"><Bot :size="17" /></div>
-          <div class="message-content">
-            <div class="message-label">{{ message.role === 'user' ? '你' : 'CAI' }}</div>
-            <div class="message-bubble" :class="{ 'is-streaming': isActiveStreamingMessage(message) }">
-              <div v-if="message.attachments.length" class="message-attachments"><span v-for="file in message.attachments" :key="file.id" :class="{ 'is-image': isImageAttachment(file) }"><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip v-else :size="12" />{{ file.name }}</span></div>
-              <details v-if="message.role !== 'user' && message.reasoningContent" class="reasoning-block" :open="isReasoningOpen(message)">
-                <summary><LoaderCircle v-if="chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content" class="spin" :size="13" /><Sparkles v-else :size="13" /><span>{{ chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content ? "正在推理…" : "思考过程" }}</span><ChevronDown class="reasoning-chevron" :size="13" /></summary>
-                <div class="reasoning-text">{{ message.reasoningContent }}</div>
-              </details>
-              <details v-if="message.role !== 'user' && message.citations.length" class="citations-block">
-                <summary><BookOpen :size="13" /><span>参考资料</span><small>{{ message.citations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
-                <div v-for="citation in message.citations" :key="citation.index" class="citation-item"><strong>[{{ citation.index }}] {{ citation.documentName }}</strong><p>{{ citation.snippet }}</p></div>
-              </details>
-              <details v-if="message.role !== 'user' && message.webCitations.length" class="citations-block web-citations">
-                <summary><Globe :size="13" /><span>联网来源</span><small>{{ message.webCitations.length }} 条</small><ChevronDown class="citation-chevron" :size="13" /></summary>
-                <div v-for="citation in message.webCitations" :key="citation.url" class="citation-item"><strong><a :href="citation.url" target="_blank" rel="noreferrer noopener">[{{ citation.index }}] {{ citation.title }}</a></strong><p>{{ citation.snippet }}</p></div>
-              </details>
-              <details v-if="message.role !== 'user' && message.toolCalls.length" class="citations-block tool-trace">
-                <summary><Wrench :size="13" /><span>工具调用</span><small>{{ message.toolCalls.length }} 次</small><ChevronDown class="citation-chevron" :size="13" /></summary>
-                <div v-for="trace in message.toolCalls" :key="trace.id" class="citation-item tool-call-item">
-                  <strong>{{ toolLabel(trace.name) }} <em>{{ trace.status === "success" ? "成功" : "失败" }} · {{ trace.durationMs }}ms</em></strong>
-                  <p>{{ trace.result }}</p>
-                </div>
-              </details>
-              <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
-              <p v-else-if="message.content">{{ message.content }}</p>
-              <Transition name="streaming-indicator">
-                <div v-if="isActiveStreamingMessage(message)" class="typing-indicator streaming-continuation" role="status" aria-label="正在生成"><span /><span /><span /></div>
-              </Transition>
-              <div v-if="isActiveStreamingMessage(message) && chatStore.activeToolLabel" class="tool-running"><LoaderCircle class="spin" :size="12" />{{ chatStore.activeToolLabel }}…</div>
-            </div>
-            <div class="message-meta"><time :datetime="message.createdAt">{{ formatMessageTime(message.createdAt) }}</time><span v-if="message.role === 'assistant' && message.aiModel" class="message-model" :title="`${message.aiProvider || ''} / ${message.aiModel}`">{{ modelDisplayName(message.aiProvider, message.aiModel) }}</span><span v-if="message.role === 'assistant' && message.totalTokens" class="message-tokens" :title="`输入 ${message.promptTokens ?? '-'} · 输出 ${message.completionTokens ?? '-'}`">{{ formatTokenCount(message.totalTokens) }} tokens</span><span v-if="messageVariants(message).length > 1" class="branch-switch"><button type="button" :disabled="variantPosition(message) <= 0" title="上一个分支" @click="switchVariant(message, -1)"><ChevronLeft :size="13" /></button>{{ variantPosition(message) + 1 }}/{{ messageVariants(message).length }}<button type="button" :disabled="variantPosition(message) >= messageVariants(message).length - 1" title="下一个分支" @click="switchVariant(message, 1)"><ChevronRight :size="13" /></button></span><button type="button" :title="copiedMessageId === message.id ? '已复制' : '复制消息'" @click="copyMessage(message.id, message.content)"><Check v-if="copiedMessageId === message.id" :size="14" /><Copy v-else :size="14" /></button><button v-if="message.role === 'user'" type="button" title="编辑并创建分支" @click="editMessage(message)">编辑</button><button v-if="message.role === 'user'" type="button" title="重新生成回答" @click="resendMessage(message)"><RefreshCw :size="13" /></button></div>
+          <div class="suggestion-list">
+            <button v-for="item in suggestions" :key="item.title" type="button" @click="chooseSuggestion(item.prompt)">
+              <span>{{ item.icon }}</span><strong>{{ item.title }}</strong
+              ><small>{{ item.prompt }}</small>
+            </button>
           </div>
-        </article>
+        </div>
+        <button
+          v-if="chatStore.hasMoreMessages"
+          type="button"
+          class="load-older-messages"
+          :disabled="chatStore.isLoadingOlderMessages"
+          @click="loadOlderMessages"
+        >
+          <LoaderCircle v-if="chatStore.isLoadingOlderMessages" class="spin" :size="14" /><History
+            v-else
+            :size="14"
+          />{{ chatStore.isLoadingOlderMessages ? "正在加载" : "加载更早的消息" }}
+        </button>
+        <TransitionGroup name="message-list">
+          <article
+            v-for="message in visibleMessages"
+            :key="chatStore.messageRenderKey(message)"
+            class="message-row"
+            :class="message.role"
+          >
+            <div v-if="message.role !== 'user'" class="message-avatar"><Bot :size="17" /></div>
+            <div class="message-content">
+              <div class="message-label">{{ message.role === "user" ? "你" : "CAI" }}</div>
+              <div class="message-bubble" :class="{ 'is-streaming': isActiveStreamingMessage(message) }">
+                <div v-if="message.attachments.length" class="message-attachments">
+                  <span
+                    v-for="file in message.attachments"
+                    :key="file.id"
+                    :class="{ 'is-image': isImageAttachment(file) }"
+                    ><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip
+                      v-else
+                      :size="12"
+                    />{{ file.name }}</span
+                  >
+                </div>
+                <details
+                  v-if="message.role !== 'user' && message.reasoningContent"
+                  class="reasoning-block"
+                  :open="isReasoningOpen(message)"
+                >
+                  <summary>
+                    <LoaderCircle
+                      v-if="chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content"
+                      class="spin"
+                      :size="13"
+                    /><Sparkles v-else :size="13" /><span>{{
+                      chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content
+                        ? "正在推理…"
+                        : "思考过程"
+                    }}</span
+                    ><ChevronDown class="reasoning-chevron" :size="13" />
+                  </summary>
+                  <div class="reasoning-text">{{ message.reasoningContent }}</div>
+                </details>
+                <details v-if="message.role !== 'user' && message.citations.length" class="citations-block">
+                  <summary>
+                    <BookOpen :size="13" /><span>参考资料</span><small>{{ message.citations.length }} 条</small
+                    ><ChevronDown class="citation-chevron" :size="13" />
+                  </summary>
+                  <div v-for="citation in message.citations" :key="citation.index" class="citation-item">
+                    <strong>[{{ citation.index }}] {{ citation.documentName }}</strong>
+                    <p>{{ citation.snippet }}</p>
+                  </div>
+                </details>
+                <details
+                  v-if="message.role !== 'user' && message.webCitations.length"
+                  class="citations-block web-citations"
+                >
+                  <summary>
+                    <Globe :size="13" /><span>联网来源</span><small>{{ message.webCitations.length }} 条</small
+                    ><ChevronDown class="citation-chevron" :size="13" />
+                  </summary>
+                  <div v-for="citation in message.webCitations" :key="citation.url" class="citation-item">
+                    <strong
+                      ><a :href="citation.url" target="_blank" rel="noreferrer noopener"
+                        >[{{ citation.index }}] {{ citation.title }}</a
+                      ></strong
+                    >
+                    <p>{{ citation.snippet }}</p>
+                  </div>
+                </details>
+                <details v-if="message.role !== 'user' && message.toolCalls.length" class="citations-block tool-trace">
+                  <summary>
+                    <Wrench :size="13" /><span>工具调用</span><small>{{ message.toolCalls.length }} 次</small
+                    ><ChevronDown class="citation-chevron" :size="13" />
+                  </summary>
+                  <div v-for="trace in message.toolCalls" :key="trace.id" class="citation-item tool-call-item">
+                    <strong
+                      >{{ toolLabel(trace.name) }}
+                      <em>{{ trace.status === "success" ? "成功" : "失败" }} · {{ trace.durationMs }}ms</em></strong
+                    >
+                    <p>{{ trace.result }}</p>
+                  </div>
+                </details>
+                <MarkdownContent v-if="message.content && message.role !== 'user'" :content="message.content" />
+                <p v-else-if="message.content">{{ message.content }}</p>
+                <Transition name="streaming-indicator">
+                  <div
+                    v-if="isActiveStreamingMessage(message)"
+                    class="typing-indicator streaming-continuation"
+                    role="status"
+                    aria-label="正在生成"
+                  >
+                    <span /><span /><span />
+                  </div>
+                </Transition>
+                <div v-if="isActiveStreamingMessage(message) && chatStore.activeToolLabel" class="tool-running">
+                  <LoaderCircle class="spin" :size="12" />{{ chatStore.activeToolLabel }}…
+                </div>
+              </div>
+              <div class="message-meta">
+                <time :datetime="message.createdAt">{{ formatMessageTime(message.createdAt) }}</time><span
+                  v-if="message.role === 'assistant' && message.aiModel"
+                  class="message-model"
+                  :title="`${message.aiProvider || ''} / ${message.aiModel}`"
+                  >{{ modelDisplayName(message.aiProvider, message.aiModel) }}</span
+                ><span
+                  v-if="message.role === 'assistant' && message.totalTokens"
+                  class="message-tokens"
+                  :title="`输入 ${message.promptTokens ?? '-'} · 输出 ${message.completionTokens ?? '-'}`"
+                  >{{ formatTokenCount(message.totalTokens) }} tokens</span
+                ><span v-if="messageVariants(message).length > 1" class="branch-switch"
+                  ><button
+                    type="button"
+                    :disabled="variantPosition(message) <= 0"
+                    title="上一个分支"
+                    @click="switchVariant(message, -1)"
+                  >
+                    <ChevronLeft :size="13" /></button
+                  >{{ variantPosition(message) + 1 }}/{{ messageVariants(message).length
+                  }}<button
+                    type="button"
+                    :disabled="variantPosition(message) >= messageVariants(message).length - 1"
+                    title="下一个分支"
+                    @click="switchVariant(message, 1)"
+                  >
+                    <ChevronRight :size="13" /></button></span
+                ><button
+                  type="button"
+                  :title="copiedMessageId === message.id ? '已复制' : '复制消息'"
+                  @click="copyMessage(message.id, message.content)"
+                >
+                  <Check v-if="copiedMessageId === message.id" :size="14" /><Copy v-else :size="14" /></button
+                ><button
+                  v-if="message.role === 'user'"
+                  type="button"
+                  title="编辑并创建分支"
+                  @click="editMessage(message)"
+                >
+                  编辑</button
+                ><button
+                  v-if="message.role === 'user'"
+                  type="button"
+                  title="重新生成回答"
+                  @click="resendMessage(message)"
+                >
+                  <RefreshCw :size="13" />
+                </button>
+              </div>
+            </div>
+          </article>
         </TransitionGroup>
       </div>
-      <Transition name="notice"><button v-if="showScrollButton" class="scroll-bottom-button" type="button" title="回到底部" @click="scrollToBottom()"><ArrowDown :size="18" /></button></Transition>
+      <Transition name="notice"
+        ><button
+          v-if="showScrollButton"
+          class="scroll-bottom-button"
+          type="button"
+          title="回到底部"
+          @click="scrollToBottom()"
+        >
+          <ArrowDown :size="18" /></button
+      ></Transition>
       <div class="composer-area">
-        <Transition name="notice"><div v-if="authNotice" class="auth-notice" :class="{ error: authNoticeError }" role="status"><CircleAlert v-if="authNoticeError" :size="17" /><Check v-else :size="17" /><span>{{ authNotice }}</span><button type="button" aria-label="关闭提示" @click="authNotice = ''"><X :size="16" /></button></div></Transition>
-        <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
-        <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
-        <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id" :class="{ 'is-image': isImageAttachment(file) }"><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip v-else :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
-        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" title="选择知识库" aria-label="选择知识库" @click="isKnowledgeOpen = true"><BookOpen :size="14" /><span class="composer-tool-label">{{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</span></button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" :aria-label="chatStore.webSearchEnabled ? '关闭联网搜索' : '开启联网搜索'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /><span class="composer-tool-label">{{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</span></button><button type="button" class="agent-tool" :class="{ active: chatStore.agentEnabled }" title="Agent 模式：让模型自主调用知识库、联网和网页工具" :aria-label="chatStore.agentEnabled ? '关闭工具模式' : '开启工具模式'" @click="chatStore.toggleAgent()"><Wrench :size="14" /><span class="composer-tool-label">{{ chatStore.agentEnabled ? "工具已开" : "工具" }}</span></button><button type="button" title="提示词库" aria-label="提示词库" @click="openWorkspace('prompts')"><Library :size="14" /><span class="composer-tool-label">提示词库</span></button><button type="button" :disabled="isUploading" title="添加文件" aria-label="添加文件" @click="fileInput?.click()"><Paperclip :size="14" /><span class="composer-tool-label">添加文件</span></button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp,.gif" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
+        <Transition name="notice"
+          ><div v-if="authNotice" class="auth-notice" :class="{ error: authNoticeError }" role="status">
+            <CircleAlert v-if="authNoticeError" :size="17" /><Check v-else :size="17" /><span>{{ authNotice }}</span
+            ><button type="button" aria-label="关闭提示" @click="authNotice = ''"><X :size="16" /></button></div
+        ></Transition>
+        <Transition name="notice"
+          ><div v-if="chatStore.errorMessage" class="error-notice" role="alert">
+            <CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span>
+            <div class="error-actions">
+              <button type="button" @click="chatStore.loadConversations">
+                <RefreshCw :size="15" /><span>重试</span></button
+              ><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button>
+            </div></div
+        ></Transition>
+        <Transition name="composer-detail"
+          ><div v-if="editingMessageId" class="editing-notice">
+            <span>正在编辑历史消息，发送后将创建新分支</span
+            ><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button>
+          </div></Transition
+        >
+        <div v-if="attachments.length || isUploading" class="attachment-tray">
+          <TransitionGroup name="attachment-chip"
+            ><span v-for="file in attachments" :key="file.id" :class="{ 'is-image': isImageAttachment(file) }"
+              ><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip
+                v-else
+                :size="13" /><b>{{ file.name }}</b
+              ><small>{{ Math.ceil(file.size / 1024) }} KB</small
+              ><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span
+            ><span v-if="isUploading" key="uploading" class="uploading-file"
+              ><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span
+            ></TransitionGroup
+          >
+        </div>
+        <div class="composer-tools">
+          <span class="tool-buttons"
+            ><button
+              type="button"
+              class="knowledge-tool"
+              :class="{ active: chatStore.selectedKnowledgeBaseId }"
+              title="选择知识库"
+              aria-label="选择知识库"
+              @click="isKnowledgeOpen = true"
+            >
+              <BookOpen :size="14" /><span class="composer-tool-label">{{
+                chatStore.selectedKnowledgeBase?.name || "知识库"
+              }}</span></button
+            ><button
+              type="button"
+              class="web-search-tool"
+              :class="{ active: chatStore.webSearchEnabled }"
+              :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'"
+              :aria-label="chatStore.webSearchEnabled ? '关闭联网搜索' : '开启联网搜索'"
+              @click="chatStore.toggleWebSearch()"
+            >
+              <Globe :size="14" /><span class="composer-tool-label">{{
+                chatStore.webSearchEnabled ? "联网已开" : "联网"
+              }}</span></button
+            ><button
+              type="button"
+              class="agent-tool"
+              :class="{ active: chatStore.agentEnabled }"
+              title="Agent 模式：让模型自主调用知识库、联网和网页工具"
+              :aria-label="chatStore.agentEnabled ? '关闭工具模式' : '开启工具模式'"
+              @click="chatStore.toggleAgent()"
+            >
+              <Wrench :size="14" /><span class="composer-tool-label">{{
+                chatStore.agentEnabled ? "工具已开" : "工具"
+              }}</span></button
+            ><button type="button" title="提示词库" aria-label="提示词库" @click="openWorkspace('prompts')">
+              <Library :size="14" /><span class="composer-tool-label">提示词库</span></button
+            ><button
+              type="button"
+              :disabled="isUploading"
+              title="添加文件"
+              aria-label="添加文件"
+              @click="fileInput?.click()"
+            >
+              <Paperclip :size="14" /><span class="composer-tool-label">添加文件</span></button
+            ><input
+              ref="fileInput"
+              class="visually-hidden"
+              type="file"
+              accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp,.gif"
+              @change="attachFile" /></span
+          ><span v-if="draft">草稿已自动保存</span>
+        </div>
         <form class="composer" @submit.prevent="submitMessage()">
-          <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" @paste="handlePaste" />
+          <textarea
+            ref="composerInput"
+            v-model="draft"
+            :disabled="chatStore.isStreaming"
+            maxlength="6000"
+            aria-label="消息内容"
+            placeholder="输入消息，Enter 发送，Shift + Enter 换行"
+            rows="1"
+            @input="resizeComposer"
+            @keydown.enter="handleEnter"
+            @paste="handlePaste"
+          />
           <span v-if="draftCount > 5000" class="draft-count">{{ draftCount }}/6000</span>
-          <Transition name="composer-action" mode="out-in"><button v-if="chatStore.isStreaming" key="stop" class="stop-button" title="停止生成" type="button" @click="chatStore.stopStreaming"><Square :size="15" /></button><button v-else key="send" class="send-button" :disabled="!draft.trim() || isUploading" title="发送消息" type="submit"><Send :size="18" /></button></Transition>
+          <Transition name="composer-action" mode="out-in"
+            ><button
+              v-if="chatStore.isStreaming"
+              key="stop"
+              class="stop-button"
+              title="停止生成"
+              type="button"
+              @click="chatStore.stopStreaming"
+            >
+              <Square :size="15" /></button
+            ><button
+              v-else
+              key="send"
+              class="send-button"
+              :disabled="!draft.trim() || isUploading"
+              title="发送消息"
+              type="submit"
+            >
+              <Send :size="18" /></button
+          ></Transition>
         </form>
         <p class="composer-hint"><span>Enter 发送</span><span>AI 可能会出错，请核实重要信息</span></p>
       </div>
     </section>
 
-    <Transition name="drawer"><div v-if="isWorkspaceOpen" class="settings-backdrop workspace-backdrop" @click.self="isWorkspaceOpen = false"><WorkspaceLibrary :groups="workspaceGroups" :prompts="workspacePrompts" :active-group-id="activeGroupId" :total-conversation-count="totalConversationCount" :initial-tab="workspaceTab" :loading="isWorkspaceLoading" :syncing="isWorkspaceSyncing" :busy-id="workspaceBusyId" :sync-error="workspaceError" @close="isWorkspaceOpen = false" @select-group="selectGroup" @create-group="handleCreateGroup" @rename-group="handleRenameGroup" @delete-group="handleDeleteGroup" @create-prompt="handleCreatePrompt" @update-prompt="handleUpdatePrompt" @delete-prompt="handleDeletePrompt" @use-prompt="handleUseCloudPrompt" @sync="loadWorkspace" /></div></Transition>
+    <Transition name="drawer"
+      ><div v-if="isWorkspaceOpen" class="settings-backdrop workspace-backdrop" @click.self="isWorkspaceOpen = false">
+        <WorkspaceLibrary
+          :groups="workspaceGroups"
+          :prompts="workspacePrompts"
+          :active-group-id="activeGroupId"
+          :total-conversation-count="totalConversationCount"
+          :initial-tab="workspaceTab"
+          :loading="isWorkspaceLoading"
+          :syncing="isWorkspaceSyncing"
+          :busy-id="workspaceBusyId"
+          :sync-error="workspaceError"
+          @close="isWorkspaceOpen = false"
+          @select-group="selectGroup"
+          @create-group="handleCreateGroup"
+          @rename-group="handleRenameGroup"
+          @delete-group="handleDeleteGroup"
+          @create-prompt="handleCreatePrompt"
+          @update-prompt="handleUpdatePrompt"
+          @delete-prompt="handleDeletePrompt"
+          @use-prompt="handleUseCloudPrompt"
+          @sync="loadWorkspace"
+        /></div
+    ></Transition>
 
     <Transition name="drawer">
       <div v-if="isSettingsOpen" class="settings-backdrop" @click.self="isSettingsOpen = false">
-        <aside ref="settingsDialog" class="settings-drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-          <div class="settings-header"><div><p>个人偏好</p><h3 id="settings-title">让 CAI 更像你的空间</h3></div><button class="icon-button" type="button" aria-label="关闭设置" @click="isSettingsOpen = false"><X :size="20" /></button></div>
+        <aside
+          ref="settingsDialog"
+          class="settings-drawer"
+          tabindex="-1"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-title"
+        >
+          <div class="settings-header">
+            <div>
+              <p>个人偏好</p>
+              <h3 id="settings-title">让 CAI 更像你的空间</h3>
+            </div>
+            <button class="icon-button" type="button" aria-label="关闭设置" @click="isSettingsOpen = false">
+              <X :size="20" />
+            </button>
+          </div>
           <div class="setting-group preset-setting">
-            <div class="setting-label"><Sparkles :size="17" /> 视觉方案 <small>{{ customVisualPresets.length }}/{{ MAX_CUSTOM_VISUAL_PRESETS }}</small></div>
+            <div class="setting-label">
+              <Sparkles :size="17" /> 视觉方案
+              <small>{{ customVisualPresets.length }}/{{ MAX_CUSTOM_VISUAL_PRESETS }}</small>
+            </div>
             <div class="preset-list" role="list" aria-label="视觉方案">
               <div v-for="preset in visualPresets" :key="preset.id" class="preset-row" role="listitem">
-                <button class="preset-apply" :class="{ active: activeVisualPresetId === preset.id }" type="button" :aria-pressed="activeVisualPresetId === preset.id" @click="applyVisualPreset(preset)"><Check v-if="activeVisualPresetId === preset.id" :size="14" /><Sparkles v-else :size="14" /><span>{{ preset.name }}</span><small v-if="isBuiltInVisualPreset(preset)">内置</small></button>
-                <button v-if="!isBuiltInVisualPreset(preset)" class="preset-icon-button" type="button" title="重命名方案" :aria-label="`重命名方案：${preset.name}`" @click="startPresetRename(preset)"><Pencil :size="14" /></button>
-                <button v-if="!isBuiltInVisualPreset(preset)" class="preset-icon-button danger" type="button" title="删除方案" :aria-label="`删除方案：${preset.name}`" @click="deleteVisualPreset(preset)"><Trash2 :size="14" /></button>
+                <button
+                  class="preset-apply"
+                  :class="{ active: activeVisualPresetId === preset.id }"
+                  type="button"
+                  :aria-pressed="activeVisualPresetId === preset.id"
+                  @click="applyVisualPreset(preset)"
+                >
+                  <Check v-if="activeVisualPresetId === preset.id" :size="14" /><Sparkles v-else :size="14" /><span>{{
+                    preset.name
+                  }}</span
+                  ><small v-if="isBuiltInVisualPreset(preset)">内置</small>
+                </button>
+                <button
+                  v-if="!isBuiltInVisualPreset(preset)"
+                  class="preset-icon-button"
+                  type="button"
+                  title="重命名方案"
+                  :aria-label="`重命名方案：${preset.name}`"
+                  @click="startPresetRename(preset)"
+                >
+                  <Pencil :size="14" />
+                </button>
+                <button
+                  v-if="!isBuiltInVisualPreset(preset)"
+                  class="preset-icon-button danger"
+                  type="button"
+                  title="删除方案"
+                  :aria-label="`删除方案：${preset.name}`"
+                  @click="deleteVisualPreset(preset)"
+                >
+                  <Trash2 :size="14" />
+                </button>
               </div>
             </div>
             <form class="preset-save-form" @submit.prevent="saveVisualPreset">
               <label class="visually-hidden" for="visual-preset-name">方案名称</label>
-              <input id="visual-preset-name" ref="presetNameInput" v-model="presetName" :maxlength="MAX_VISUAL_PRESET_NAME_LENGTH" type="text" :placeholder="editingPresetId ? '重命名方案' : '保存当前设置'" />
-              <button class="preset-icon-button primary" type="submit" :disabled="!presetName.trim() || (!editingPresetId && customVisualPresets.length >= MAX_CUSTOM_VISUAL_PRESETS)" :title="editingPresetId ? '确认重命名' : '保存当前方案'" :aria-label="editingPresetId ? '确认重命名' : '保存当前方案'"><Save :size="15" /></button>
-              <button v-if="editingPresetId" class="preset-icon-button" type="button" title="取消重命名" aria-label="取消重命名" @click="cancelPresetRename"><X :size="15" /></button>
+              <input
+                id="visual-preset-name"
+                ref="presetNameInput"
+                v-model="presetName"
+                :maxlength="MAX_VISUAL_PRESET_NAME_LENGTH"
+                type="text"
+                :placeholder="editingPresetId ? '重命名方案' : '保存当前设置'"
+              />
+              <button
+                class="preset-icon-button primary"
+                type="submit"
+                :disabled="
+                  !presetName.trim() || (!editingPresetId && customVisualPresets.length >= MAX_CUSTOM_VISUAL_PRESETS)
+                "
+                :title="editingPresetId ? '确认重命名' : '保存当前方案'"
+                :aria-label="editingPresetId ? '确认重命名' : '保存当前方案'"
+              >
+                <Save :size="15" />
+              </button>
+              <button
+                v-if="editingPresetId"
+                class="preset-icon-button"
+                type="button"
+                title="取消重命名"
+                aria-label="取消重命名"
+                @click="cancelPresetRename"
+              >
+                <X :size="15" />
+              </button>
             </form>
             <p class="preset-status" role="status" aria-live="polite">{{ presetStatus }}</p>
           </div>
-          <div class="setting-group"><label><Palette :size="17" /> 主题色</label><div class="accent-options"><button v-for="item in accentOptions" :key="item" :class="[item, { active: accent === item }]" type="button" :aria-label="`主题色：${accentLabels[item]}`" :title="accentLabels[item]" :aria-pressed="accent === item" @click="accent = item"><Check v-if="accent === item" :size="15" /></button></div></div>
-          <div class="setting-group"><label><Sun :size="17" /> 外观模式</label><div class="segmented" role="group" aria-label="外观模式"><button type="button" :class="{ active: theme === 'light' }" :aria-pressed="theme === 'light'" @click="setTheme('light')"><Sun :size="15" />浅色</button><button type="button" :class="{ active: theme === 'dark' }" :aria-pressed="theme === 'dark'" @click="setTheme('dark')"><Moon :size="15" />深色</button><button type="button" :class="{ active: theme === 'system' }" :aria-pressed="theme === 'system'" @click="setTheme('system')">自动</button></div></div>
-          <div class="setting-group"><label>界面密度</label><div class="segmented" role="group" aria-label="界面密度"><button type="button" :class="{ active: density === 'comfortable' }" :aria-pressed="density === 'comfortable'" @click="density = 'comfortable'">舒适</button><button type="button" :class="{ active: density === 'compact' }" :aria-pressed="density === 'compact'" @click="density = 'compact'">紧凑</button></div></div>
-          <div class="setting-group"><label><Sparkles :size="17" /> 动效强度</label><div class="segmented motion-options" role="group" aria-label="动效强度"><button type="button" :class="{ active: motionLevel === 'full' }" :aria-pressed="motionLevel === 'full'" @click="motionLevel = 'full'">沉浸</button><button type="button" :class="{ active: motionLevel === 'subtle' }" :aria-pressed="motionLevel === 'subtle'" @click="motionLevel = 'subtle'">克制</button><button type="button" :class="{ active: motionLevel === 'reduced' }" :aria-pressed="motionLevel === 'reduced'" @click="motionLevel = 'reduced'">减少</button></div><p>“减少”会关闭背景扫描、脉冲和非必要过渡。</p></div>
+          <div class="setting-group">
+            <label><Palette :size="17" /> 主题色</label>
+            <div class="accent-options">
+              <button
+                v-for="item in accentOptions"
+                :key="item"
+                :class="[item, { active: accent === item }]"
+                type="button"
+                :aria-label="`主题色：${accentLabels[item]}`"
+                :title="accentLabels[item]"
+                :aria-pressed="accent === item"
+                @click="accent = item"
+              >
+                <Check v-if="accent === item" :size="15" />
+              </button>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label><Sun :size="17" /> 外观模式</label>
+            <div class="segmented" role="group" aria-label="外观模式">
+              <button
+                type="button"
+                :class="{ active: theme === 'light' }"
+                :aria-pressed="theme === 'light'"
+                @click="setTheme('light')"
+              >
+                <Sun :size="15" />浅色</button
+              ><button
+                type="button"
+                :class="{ active: theme === 'dark' }"
+                :aria-pressed="theme === 'dark'"
+                @click="setTheme('dark')"
+              >
+                <Moon :size="15" />深色</button
+              ><button
+                type="button"
+                :class="{ active: theme === 'system' }"
+                :aria-pressed="theme === 'system'"
+                @click="setTheme('system')"
+              >
+                自动
+              </button>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label>界面密度</label>
+            <div class="segmented" role="group" aria-label="界面密度">
+              <button
+                type="button"
+                :class="{ active: density === 'comfortable' }"
+                :aria-pressed="density === 'comfortable'"
+                @click="density = 'comfortable'"
+              >
+                舒适</button
+              ><button
+                type="button"
+                :class="{ active: density === 'compact' }"
+                :aria-pressed="density === 'compact'"
+                @click="density = 'compact'"
+              >
+                紧凑
+              </button>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label><Sparkles :size="17" /> 动效强度</label>
+            <div class="segmented motion-options" role="group" aria-label="动效强度">
+              <button
+                type="button"
+                :class="{ active: motionLevel === 'full' }"
+                :aria-pressed="motionLevel === 'full'"
+                @click="motionLevel = 'full'"
+              >
+                沉浸</button
+              ><button
+                type="button"
+                :class="{ active: motionLevel === 'subtle' }"
+                :aria-pressed="motionLevel === 'subtle'"
+                @click="motionLevel = 'subtle'"
+              >
+                克制</button
+              ><button
+                type="button"
+                :class="{ active: motionLevel === 'reduced' }"
+                :aria-pressed="motionLevel === 'reduced'"
+                @click="motionLevel = 'reduced'"
+              >
+                减少
+              </button>
+            </div>
+            <p>“减少”会关闭背景扫描、脉冲和非必要过渡。</p>
+          </div>
           <div class="setting-group visual-mood-setting">
             <div id="visual-mood-label" class="setting-label"><Sparkles :size="17" /> 柔感个性 <small>可选</small></div>
             <div class="segmented mood-options" role="group" aria-labelledby="visual-mood-label">
-              <button type="button" :class="{ active: visualMood === 'cyber' }" :aria-pressed="visualMood === 'cyber'" @click="visualMood = 'cyber'">科技</button>
-              <button type="button" :class="{ active: visualMood === 'fusion' }" :aria-pressed="visualMood === 'fusion'" @click="visualMood = 'fusion'">融合</button>
-              <button type="button" :class="{ active: visualMood === 'soft' }" :aria-pressed="visualMood === 'soft'" @click="visualMood = 'soft'">柔光</button>
+              <button
+                type="button"
+                :class="{ active: visualMood === 'cyber' }"
+                :aria-pressed="visualMood === 'cyber'"
+                @click="visualMood = 'cyber'"
+              >
+                科技
+              </button>
+              <button
+                type="button"
+                :class="{ active: visualMood === 'fusion' }"
+                :aria-pressed="visualMood === 'fusion'"
+                @click="visualMood = 'fusion'"
+              >
+                融合
+              </button>
+              <button
+                type="button"
+                :class="{ active: visualMood === 'soft' }"
+                :aria-pressed="visualMood === 'soft'"
+                @click="visualMood = 'soft'"
+              >
+                柔光
+              </button>
             </div>
             <div v-if="visualMood !== 'cyber'" class="soft-intensity">
-              <div class="soft-intensity-header"><label for="soft-intensity">柔光强度</label><output for="soft-intensity">{{ softIntensity }}%</output></div>
-              <input id="soft-intensity" v-model.number="softIntensity" type="range" min="0" max="100" step="1" :aria-valuetext="`柔光强度 ${softIntensity}%`" />
+              <div class="soft-intensity-header">
+                <label for="soft-intensity">柔光强度</label><output for="soft-intensity">{{ softIntensity }}%</output>
+              </div>
+              <input
+                id="soft-intensity"
+                v-model.number="softIntensity"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :aria-valuetext="`柔光强度 ${softIntensity}%`"
+              />
               <div class="intensity-scale" aria-hidden="true"><span>轻盈</span><span>馥郁</span></div>
             </div>
           </div>
           <div class="setting-group particle-setting">
-            <div class="setting-label"><Sparkles :size="17" /> 星图背景<label class="setting-switch" title="启用星图背景"><input v-model="particlesEnabled" type="checkbox" aria-label="启用星图背景" /><span aria-hidden="true" /></label></div>
+            <div class="setting-label">
+              <Sparkles :size="17" /> 星图背景<label class="setting-switch" title="启用星图背景"
+                ><input v-model="particlesEnabled" type="checkbox" aria-label="启用星图背景" /><span aria-hidden="true"
+              /></label>
+            </div>
             <div v-if="particlesEnabled" class="soft-intensity particle-intensity">
-              <div class="soft-intensity-header"><label for="particle-intensity">星图强度</label><output for="particle-intensity">{{ particleIntensity }}%</output></div>
-              <input id="particle-intensity" v-model.number="particleIntensity" type="range" min="0" max="100" step="1" :aria-valuetext="`星图强度 ${particleIntensity}%`" />
+              <div class="soft-intensity-header">
+                <label for="particle-intensity">星图强度</label
+                ><output for="particle-intensity">{{ particleIntensity }}%</output>
+              </div>
+              <input
+                id="particle-intensity"
+                v-model.number="particleIntensity"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :aria-valuetext="`星图强度 ${particleIntensity}%`"
+              />
               <div class="intensity-scale" aria-hidden="true"><span>稀疏</span><span>繁星</span></div>
             </div>
           </div>
@@ -1451,12 +2388,75 @@ async function confirmDelete() {
       </div>
     </Transition>
 
-    <CommandPalette :open="isCommandPaletteOpen" :conversations="chatStore.conversations" :prompts="cloudPrompts" :current-theme="theme" @close="isCommandPaletteOpen = false" @new-chat="startFromCommand" @select-conversation="selectConversationFromCommand" @use-prompt="usePromptFromCommand" @open-workspace="isCommandPaletteOpen = false; openWorkspace('prompts')" @open-settings="isCommandPaletteOpen = false; isSettingsOpen = true" @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')" />
-    <AccountDialog :open="isAccountOpen" :user="currentUser" :reset-token="pendingResetToken" @close="isAccountOpen = false" @reset-consumed="pendingResetToken = null" @changed="handleAccountChanged" />
+    <CommandPalette
+      :open="isCommandPaletteOpen"
+      :conversations="chatStore.conversations"
+      :prompts="cloudPrompts"
+      :current-theme="theme"
+      @close="isCommandPaletteOpen = false"
+      @new-chat="startFromCommand"
+      @select-conversation="selectConversationFromCommand"
+      @use-prompt="usePromptFromCommand"
+      @open-workspace="
+        isCommandPaletteOpen = false;
+        openWorkspace('prompts');
+      "
+      @open-settings="
+        isCommandPaletteOpen = false;
+        isSettingsOpen = true;
+      "
+      @toggle-theme="setTheme(theme === 'dark' ? 'light' : 'dark')"
+    />
+    <AccountDialog
+      :open="isAccountOpen"
+      :user="currentUser"
+      :reset-token="pendingResetToken"
+      @close="isAccountOpen = false"
+      @reset-consumed="pendingResetToken = null"
+      @changed="handleAccountChanged"
+    />
     <UsageDialog :open="isUsageOpen" @close="isUsageOpen = false" />
-    <ShareDialog :open="isShareOpen" :conversation-id="chatStore.activeConversationId" :title="chatStore.activeConversation?.title" @close="isShareOpen = false" />
-    <KnowledgeLibrary :open="isKnowledgeOpen" :knowledge-bases="chatStore.knowledgeBases" :selected-id="chatStore.selectedKnowledgeBaseId" @close="isKnowledgeOpen = false" @select="handleKnowledgeSelect" @changed="handleKnowledgeChanged" />
+    <ShareDialog
+      :open="isShareOpen"
+      :conversation-id="chatStore.activeConversationId"
+      :title="chatStore.activeConversation?.title"
+      @close="isShareOpen = false"
+    />
+    <KnowledgeLibrary
+      :open="isKnowledgeOpen"
+      :knowledge-bases="chatStore.knowledgeBases"
+      :selected-id="chatStore.selectedKnowledgeBaseId"
+      @close="isKnowledgeOpen = false"
+      @select="handleKnowledgeSelect"
+      @changed="handleKnowledgeChanged"
+    />
 
-    <dialog ref="deleteDialog" class="delete-dialog" @close="pendingDelete = null; pendingBulkDelete = null" @click.self="cancelDelete"><div class="dialog-icon"><Trash2 :size="21" /></div><div class="dialog-copy"><h3>{{ pendingBulkDelete ? `删除 ${pendingBulkDelete.length} 个对话？` : "删除这个对话？" }}</h3><p v-if="pendingBulkDelete">选中的 {{ pendingBulkDelete.length }} 个对话及其全部消息将被永久删除，此操作无法撤销。</p><p v-else>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p><p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p></div><div class="dialog-actions"><button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete"><LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{ isDeleting ? "删除中" : "确认删除" }}</button></div></dialog>
+    <dialog
+      ref="deleteDialog"
+      class="delete-dialog"
+      @close="
+        pendingDelete = null;
+        pendingBulkDelete = null;
+      "
+      @click.self="cancelDelete"
+    >
+      <div class="dialog-icon"><Trash2 :size="21" /></div>
+      <div class="dialog-copy">
+        <h3>{{ pendingBulkDelete ? `删除 ${pendingBulkDelete.length} 个对话？` : "删除这个对话？" }}</h3>
+        <p v-if="pendingBulkDelete">
+          选中的 {{ pendingBulkDelete.length }} 个对话及其全部消息将被永久删除，此操作无法撤销。
+        </p>
+        <p v-else>“{{ pendingDelete?.title }}”及其中的全部消息将被永久删除，此操作无法撤销。</p>
+        <p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p>
+      </div>
+      <div class="dialog-actions">
+        <button class="cancel-button" type="button" :disabled="isDeleting" @click="cancelDelete">取消</button
+        ><button class="confirm-delete-button" type="button" :disabled="isDeleting" @click="confirmDelete">
+          <LoaderCircle v-if="isDeleting" class="spin" :size="16" /><Trash2 v-else :size="16" />{{
+            isDeleting ? "删除中" : "确认删除"
+          }}
+        </button>
+      </div>
+    </dialog>
   </main>
 </template>

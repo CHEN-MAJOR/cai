@@ -57,9 +57,7 @@ const optionalBoolean = z.preprocess((value) => {
 }, z.boolean().optional());
 
 const envSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "test", "production"])
-    .default("development"),
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   WEB_ORIGIN: z.string().default("http://localhost:5173"),
   APP_PUBLIC_URL: z.string().default("http://localhost:5173"),
@@ -154,9 +152,7 @@ const envSchema = z.object({
   OPENROUTER_MODELS: optionalString,
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(300_000).default(90_000),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
-  EMBEDDING_PROVIDER: z
-    .enum(["none", "openai-compatible", "gemini"])
-    .default("none"),
+  EMBEDDING_PROVIDER: z.enum(["none", "openai-compatible", "gemini"]).default("none"),
   EMBEDDING_BASE_URL: optionalUrl,
   EMBEDDING_API_KEY: optionalString,
   EMBEDDING_MODEL: optionalString,
@@ -164,9 +160,7 @@ const envSchema = z.object({
   EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(64).default(32),
   EMBEDDING_MAX_CHUNKS: z.coerce.number().int().min(0).max(10_000).default(600),
   EMBEDDING_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
-  WEB_SEARCH_PROVIDER: z
-    .enum(["none", "tavily", "serper", "brave"])
-    .default("none"),
+  WEB_SEARCH_PROVIDER: z.enum(["none", "tavily", "serper", "brave"]).default("none"),
   WEB_SEARCH_API_KEY: optionalString,
   WEB_SEARCH_MAX_RESULTS: z.coerce.number().int().min(1).max(10).default(5),
   WEB_SEARCH_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(60_000).default(20_000),
@@ -186,6 +180,4 @@ const envSchema = z.object({
 
 export const env = envSchema.parse(process.env);
 
-export const allowedOrigins = env.WEB_ORIGIN.split(",").map((origin) =>
-  origin.trim()
-);
+export const allowedOrigins = env.WEB_ORIGIN.split(",").map((origin) => origin.trim());

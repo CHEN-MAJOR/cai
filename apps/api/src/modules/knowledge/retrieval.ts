@@ -80,8 +80,7 @@ export async function retrieveKnowledge(
     .map((chunk, index) => ({
       ...chunk,
       score: semanticScores
-        ? 0.65 * (semanticScores[index] / maxSemantic) +
-          0.35 * (keywordScores[index] / maxKeyword)
+        ? 0.65 * (semanticScores[index] / maxSemantic) + 0.35 * (keywordScores[index] / maxKeyword)
         : keywordScores[index]
     }))
     .filter((chunk) => chunk.score > 0)
@@ -126,7 +125,5 @@ function countOccurrences(text: string, token: string) {
 
 function toVector(value: unknown): number[] | null {
   if (!Array.isArray(value) || !value.length) return null;
-  return value.every((item) => typeof item === "number")
-    ? value as number[]
-    : null;
+  return value.every((item) => typeof item === "number") ? (value as number[]) : null;
 }

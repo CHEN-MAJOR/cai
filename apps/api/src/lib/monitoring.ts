@@ -14,10 +14,7 @@ export function initMonitoring() {
   enabled = true;
 }
 
-export function captureException(
-  error: unknown,
-  context?: Record<string, string | number | boolean | undefined>
-) {
+export function captureException(error: unknown, context?: Record<string, string | number | boolean | undefined>) {
   if (!enabled) return;
   Sentry.captureException(error, { extra: context });
 }

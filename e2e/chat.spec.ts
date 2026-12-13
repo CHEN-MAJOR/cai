@@ -16,7 +16,7 @@ test.afterEach(async ({ request }) => {
       headers: { "x-user-id": guestId }
     });
     if (!response.ok()) continue;
-    const payload = await response.json() as { conversations: Array<{ id: string }> };
+    const payload = (await response.json()) as { conversations: Array<{ id: string }> };
     for (const conversation of payload.conversations) ids.add(conversation.id);
   }
   for (const id of ids) {
@@ -61,33 +61,30 @@ test("conversation filters query the server across favorite and archive views", 
   await expect(page.locator(".conversation-item")).toHaveCount(1);
 
   const filters = page.locator(".conversation-filters");
-  const patchConversation = page.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url()));
+  const patchConversation = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url())
+  );
   const listConversations = (filter: string) =>
-    page.waitForResponse((response) => response.request().method() === "GET" && response.url().includes(`filter=${filter}`));
+    page.waitForResponse(
+      (response) => response.request().method() === "GET" && response.url().includes(`filter=${filter}`)
+    );
 
   await page.locator(".conversation-item").first().getByTitle("收藏", { exact: true }).click();
   await patchConversation;
-  await Promise.all([
-    listConversations("favorites"),
-    filters.getByRole("button", { name: "收藏" }).click()
-  ]);
+  await Promise.all([listConversations("favorites"), filters.getByRole("button", { name: "收藏" }).click()]);
   await expect(page.locator(".conversation-item")).toHaveCount(1);
 
-  const archiveConversation = page.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url()));
+  const archiveConversation = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && /\/api\/conversations\//.test(response.url())
+  );
   await page.locator(".conversation-item").first().getByTitle("归档", { exact: true }).click();
   await archiveConversation;
   await expect(page.locator(".conversation-item")).toHaveCount(0);
 
-  await Promise.all([
-    listConversations("archived"),
-    filters.getByRole("button", { name: "归档" }).click()
-  ]);
+  await Promise.all([listConversations("archived"), filters.getByRole("button", { name: "归档" }).click()]);
   await expect(page.locator(".conversation-item")).toHaveCount(1);
 
-  await Promise.all([
-    listConversations("active"),
-    filters.getByRole("button", { name: "最近" }).click()
-  ]);
+  await Promise.all([listConversations("active"), filters.getByRole("button", { name: "最近" }).click()]);
   await expect(page.locator(".conversation-item")).toHaveCount(0);
   await expect(page.locator(".no-conversations")).toBeVisible();
 });
@@ -109,8 +106,8 @@ test("bulk conversation management archives and deletes multiple conversations",
   await page.locator(".bulk-head").getByRole("button", { name: "全选" }).click();
   await expect(page.locator(".bulk-head")).toContainText("已选 3 个");
 
-  const archiveResponse = page.waitForResponse((response) =>
-    response.request().method() === "PATCH" && response.url().endsWith("/api/conversations/bulk")
+  const archiveResponse = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && response.url().endsWith("/api/conversations/bulk")
   );
   await page.locator(".bulk-actions").getByRole("button", { name: "归档", exact: true }).click();
   await archiveResponse;
@@ -126,8 +123,8 @@ test("bulk conversation management archives and deletes multiple conversations",
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("删除 3 个对话");
 
-  const deleteResponse = page.waitForResponse((response) =>
-    response.request().method() === "DELETE" && response.url().endsWith("/api/conversations/bulk")
+  const deleteResponse = page.waitForResponse(
+    (response) => response.request().method() === "DELETE" && response.url().endsWith("/api/conversations/bulk")
   );
   await dialog.getByRole("button", { name: "确认删除" }).click();
   await deleteResponse;
@@ -168,10 +165,11 @@ test("command palette searches all conversations on the server", async ({ page }
   await page.keyboard.press("Control+K");
   const palette = page.locator(".command-palette");
   await expect(palette).toBeVisible();
-  const responsePromise = page.waitForResponse((response) =>
-    response.request().method() === "GET" &&
-    response.url().includes("/api/conversations?") &&
-    response.url().includes("q=palette-needle")
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      response.url().includes("/api/conversations?") &&
+      response.url().includes("q=palette-needle")
   );
   await palette.getByRole("combobox").fill("palette-needle");
   await responsePromise;

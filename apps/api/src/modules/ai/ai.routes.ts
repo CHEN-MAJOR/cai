@@ -2,11 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveUser } from "../../lib/identity.js";
 import { testAiConnection } from "./ai.service.js";
-import {
-  AiSelectionError,
-  getAiModelCatalog,
-  resolveAiSelection
-} from "./providers.js";
+import { AiSelectionError, getAiModelCatalog, resolveAiSelection } from "./providers.js";
 
 const testModelSchema = z.object({
   provider: z.string().min(1).max(40),

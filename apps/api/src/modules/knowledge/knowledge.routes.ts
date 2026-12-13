@@ -1,7 +1,4 @@
-import type {
-  KnowledgeBaseSummary,
-  KnowledgeDocumentSummary
-} from "@cai/shared";
+import type { KnowledgeBaseSummary, KnowledgeDocumentSummary } from "@cai/shared";
 import type { KnowledgeBase, KnowledgeDocument, Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import path from "node:path";
@@ -30,9 +27,7 @@ const createKnowledgeBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(500).optional()
 });
-const updateKnowledgeBaseSchema = createKnowledgeBaseSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0);
+const updateKnowledgeBaseSchema = createKnowledgeBaseSchema.partial().refine((value) => Object.keys(value).length > 0);
 const createTextDocumentSchema = z.object({
   name: z.string().trim().min(1).max(191),
   content: z.string().trim().min(1).max(500_000)
@@ -74,9 +69,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
     const embeddingConfig = getEmbeddingConfig();
-    const embeddingEnabled = Boolean(
-      embeddingConfig && embeddingConfig.maxChunks > 0
-    );
+    const embeddingEnabled = Boolean(embeddingConfig && embeddingConfig.maxChunks > 0);
     const embeddedChunkCount = await prisma.knowledgeChunk.count({
       where: { knowledgeBaseId: base.id, embeddingModel: { not: null } }
     });
@@ -87,7 +80,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
         documents: base.documents.map(mapKnowledgeDocument),
         embeddingEnabled,
         embeddedChunkCount,
-        embeddingModel: embeddingEnabled ? embeddingConfig?.model ?? null : null
+        embeddingModel: embeddingEnabled ? (embeddingConfig?.model ?? null) : null
       }
     };
   });
@@ -121,9 +114,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       where: { id: params.data.id, userId: user.id },
       data: {
         ...body.data,
-        description: body.data.description === undefined
-          ? undefined
-          : body.data.description || null
+        description: body.data.description === undefined ? undefined : body.data.description || null
       }
     });
     if (!updated.count) return reply.code(404).send({ error: "知识库不存在。" });
@@ -185,10 +176,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       const storagePath = await putStoredFile(buffer, extension, "knowledge", part.mimetype);
 
       try {
-        const extractedText = (await extractText(buffer, extension)).slice(
-          0,
-          500_000
-        );
+        const extractedText = (await extractText(buffer, extension)).slice(0, 500_000);
         const chunks = chunkText(extractedText);
         const chunkRecords = prepareChunks(chunks);
         const document = await prisma.$transaction(async (transaction) => {
@@ -398,11 +386,7 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       });
       if (!base) return reply.code(404).send({ error: "知识库不存在。" });
 
-      const citations = await retrieveKnowledge(
-        base.id,
-        body.data.query,
-        body.data.limit ?? 5
-      );
+      const citations = await retrieveKnowledge(base.id, body.data.query, body.data.limit ?? 5);
       return { citations };
     }
   );
@@ -451,9 +435,7 @@ function mapKnowledgeBase(
   };
 }
 
-function mapKnowledgeDocument(
-  document: KnowledgeDocument & { _count: { chunks: number } }
-): KnowledgeDocumentSummary {
+function mapKnowledgeDocument(document: KnowledgeDocument & { _count: { chunks: number } }): KnowledgeDocumentSummary {
   return {
     id: document.id,
     name: document.name,
@@ -465,9 +447,7 @@ function mapKnowledgeDocument(
   };
 }
 
-function mapDocumentWithCount(
-  document: KnowledgeDocument & { chunkCount: number }
-): KnowledgeDocumentSummary {
+function mapDocumentWithCount(document: KnowledgeDocument & { chunkCount: number }): KnowledgeDocumentSummary {
   return {
     id: document.id,
     name: document.name,

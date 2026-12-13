@@ -13,11 +13,9 @@ const createGroupSchema = z.object({
   sortOrder: z.number().int().min(0).max(1_000_000).optional()
 });
 
-const updateGroupSchema = createGroupSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one field is required"
-  });
+const updateGroupSchema = createGroupSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: "At least one field is required"
+});
 
 const createPromptSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -25,11 +23,9 @@ const createPromptSchema = z.object({
   category: z.string().trim().min(1).max(80).optional()
 });
 
-const updatePromptSchema = createPromptSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one field is required"
-  });
+const updatePromptSchema = createPromptSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: "At least one field is required"
+});
 
 export async function workspaceRoutes(app: FastifyInstance) {
   app.get("/groups", async (request, reply) => {

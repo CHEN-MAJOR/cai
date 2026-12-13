@@ -60,7 +60,7 @@ const languageAliases: Record<string, string> = {
   ts: "typescript",
   tsx: "typescript",
   vue: "xml",
-  yml: "yaml",
+  yml: "yaml"
 };
 
 function escapeHtml(value: string) {
@@ -114,14 +114,14 @@ const rendered = computed(() => {
     async: false,
     breaks: true,
     gfm: true,
-    renderer,
+    renderer
   });
   const unsafeHtml = markdown.parse(props.content, { async: false });
   const html = DOMPurify.sanitize(unsafeHtml, {
     ADD_ATTR: ["aria-label", "data-code-index", "type"],
     FORBID_ATTR: ["style"],
     FORBID_TAGS: ["embed", "form", "iframe", "input", "object", "select", "style", "textarea"],
-    USE_PROFILES: { html: true },
+    USE_PROFILES: { html: true }
   });
 
   return { html, snippets };
@@ -179,6 +179,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- eslint-disable-next-line vue/no-v-html -->
   <div class="md-renderer" @click="handleMarkdownClick" v-html="rendered.html" />
   <span class="md-copy-announcement" role="status" aria-live="polite">{{ copyAnnouncement }}</span>
 </template>

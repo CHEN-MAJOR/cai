@@ -25,9 +25,6 @@ export async function assertStorageQuota(userId: string, incomingBytes: number) 
   if (env.USER_STORAGE_QUOTA_MB <= 0) return;
   const used = await getStorageUsed(userId);
   if (isStorageQuotaExceeded(used, incomingBytes, env.USER_STORAGE_QUOTA_MB)) {
-    throw httpError(
-      413,
-      `存储空间不足：当前额度为 ${env.USER_STORAGE_QUOTA_MB} MB，请删除文件或联系管理员。`
-    );
+    throw httpError(413, `存储空间不足：当前额度为 ${env.USER_STORAGE_QUOTA_MB} MB，请删除文件或联系管理员。`);
   }
 }

@@ -19,12 +19,13 @@ function getS3Client() {
     region: env.S3_REGION,
     endpoint: env.S3_ENDPOINT,
     forcePathStyle: env.S3_FORCE_PATH_STYLE,
-    credentials: env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
-      ? {
-          accessKeyId: env.S3_ACCESS_KEY_ID,
-          secretAccessKey: env.S3_SECRET_ACCESS_KEY
-        }
-      : undefined
+    credentials:
+      env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
+        ? {
+            accessKeyId: env.S3_ACCESS_KEY_ID,
+            secretAccessKey: env.S3_SECRET_ACCESS_KEY
+          }
+        : undefined
   });
   return s3Client;
 }
@@ -41,12 +42,14 @@ export async function putStoredFile(
     const bucket = env.S3_BUCKET;
     if (!bucket) throw new Error("S3_BUCKET is required when STORAGE_DRIVER=s3");
     const key = `${folder}/${name}`;
-    await getS3Client().send(new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      Body: buffer,
-      ContentType: contentType
-    }));
+    await getS3Client().send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType
+      })
+    );
     return `s3://${bucket}/${key}`;
   }
 

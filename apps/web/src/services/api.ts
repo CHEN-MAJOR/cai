@@ -1,7 +1,21 @@
 import type {
-  AiConnectionTestResult, AiModelCatalog, AttachmentSummary, ChatMessage, ChatMessagePage, ChatRole, ChatStreamEvent, ChatStreamRequest,
-  ConversationGroup, ConversationSummary, KnowledgeBaseDetail, KnowledgeBaseSummary, KnowledgeCitation,
-  KnowledgeDocumentSummary, PromptTemplate, UsageSummary, WebCitation, WebSearchStatus
+  AiConnectionTestResult,
+  AiModelCatalog,
+  AttachmentSummary,
+  ChatMessagePage,
+  ChatRole,
+  ChatStreamEvent,
+  ChatStreamRequest,
+  ConversationGroup,
+  ConversationSummary,
+  KnowledgeBaseDetail,
+  KnowledgeBaseSummary,
+  KnowledgeCitation,
+  KnowledgeDocumentSummary,
+  PromptTemplate,
+  UsageSummary,
+  WebCitation,
+  WebSearchStatus
 } from "@cai/shared";
 import { createBrowserId } from "../utils/id";
 
@@ -9,11 +23,12 @@ import { createBrowserId } from "../utils/id";
 // Production builds are served by Nginx on the same origin and use /api directly.
 // An explicit VITE_API_BASE_URL still takes precedence for other setups.
 const configuredApiBaseUrl = import.meta.env?.VITE_API_BASE_URL?.trim();
-const API_BASE_URL = (configuredApiBaseUrl || (
-  import.meta.env.DEV && typeof window !== "undefined"
+const API_BASE_URL = (
+  configuredApiBaseUrl ||
+  (import.meta.env.DEV && typeof window !== "undefined"
     ? `${window.location.protocol}//${window.location.hostname}:4000`
-    : ""
-)).replace(/\/+$/, "");
+    : "")
+).replace(/\/+$/, "");
 const clientIdKey = "cai-client-id";
 const legacyTokenKey = "cai-auth-token";
 const volatileStorage = new Map<string, string | null>();
@@ -83,7 +98,10 @@ function removeStorage(key: string) {
 
 function clientId() {
   let value = readStorage(clientIdKey);
-  if (!value) { value = createBrowserId(); writeStorage(clientIdKey, value); }
+  if (!value) {
+    value = createBrowserId();
+    writeStorage(clientIdKey, value);
+  }
   return value;
 }
 function headers(json = false) {
@@ -100,7 +118,7 @@ async function ensureCsrfToken() {
     headers: { "x-user-id": clientId() }
   });
   if (!response.ok) return "";
-  const payload = await response.json() as { csrfToken?: string };
+  const payload = (await response.json()) as { csrfToken?: string };
   csrfToken = payload.csrfToken ?? "";
   return csrfToken;
 }
@@ -143,7 +161,9 @@ export type ConversationPage = {
   groupCounts: Record<string, number>;
   ungroupedCount: number;
 };
-export async function fetchConversationPage(options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}) {
+export async function fetchConversationPage(
+  options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}
+) {
   const params = new URLSearchParams({
     offset: String(options.offset ?? 0),
     limit: String(options.limit ?? 50),
@@ -153,7 +173,10 @@ export async function fetchConversationPage(options: { offset?: number; limit?: 
   const response = await apiFetch(`/api/conversations?${params.toString()}`);
   return (await response.json()) as ConversationPage;
 }
-export async function searchConversations(query: string, options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}) {
+export async function searchConversations(
+  query: string,
+  options: { offset?: number; limit?: number; filter?: ConversationFilter; groupId?: string | null } = {}
+) {
   const params = new URLSearchParams({
     q: query,
     offset: String(options.offset ?? 0),
@@ -255,16 +278,27 @@ export async function deleteConversation(conversationId: string) {
 }
 export async function updateConversation(
   conversationId: string,
-  updates: Partial<Pick<ConversationSummary, "title" | "isFavorite" | "isArchived" | "groupId" | "aiProvider" | "aiModel" | "knowledgeBaseId">>
+  updates: Partial<
+    Pick<
+      ConversationSummary,
+      "title" | "isFavorite" | "isArchived" | "groupId" | "aiProvider" | "aiModel" | "knowledgeBaseId"
+    >
+  >
 ) {
-  const response = await apiFetch(`/api/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(updates) });
+  const response = await apiFetch(`/api/conversations/${conversationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(updates)
+  });
   return ((await response.json()) as { conversation: ConversationSummary }).conversation;
 }
 export async function bulkUpdateConversations(
   ids: string[],
   updates: { isFavorite?: boolean; isArchived?: boolean; groupId?: string | null }
 ) {
-  const response = await apiFetch("/api/conversations/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...updates }) });
+  const response = await apiFetch("/api/conversations/bulk", {
+    method: "PATCH",
+    body: JSON.stringify({ ids, ...updates })
+  });
   return (await response.json()) as { updated: number };
 }
 export async function bulkDeleteConversations(ids: string[]) {
@@ -346,11 +380,16 @@ export async function createGroup(name: string) {
   const response = await apiFetch("/api/groups", { method: "POST", body: JSON.stringify({ name }) });
   return ((await response.json()) as { group: ConversationGroup }).group;
 }
-export async function updateGroup(id: string, updates: Partial<Pick<ConversationGroup, "name" | "color" | "sortOrder">>) {
+export async function updateGroup(
+  id: string,
+  updates: Partial<Pick<ConversationGroup, "name" | "color" | "sortOrder">>
+) {
   const response = await apiFetch(`/api/groups/${id}`, { method: "PATCH", body: JSON.stringify(updates) });
   return ((await response.json()) as { group: ConversationGroup }).group;
 }
-export async function deleteGroup(id: string) { await apiFetch(`/api/groups/${id}`, { method: "DELETE" }); }
+export async function deleteGroup(id: string) {
+  await apiFetch(`/api/groups/${id}`, { method: "DELETE" });
+}
 
 export async function fetchPrompts() {
   const response = await apiFetch("/api/prompts");
@@ -364,7 +403,9 @@ export async function updatePrompt(id: string, input: Partial<Pick<PromptTemplat
   const response = await apiFetch(`/api/prompts/${id}`, { method: "PATCH", body: JSON.stringify(input) });
   return ((await response.json()) as { prompt: PromptTemplate }).prompt;
 }
-export async function deletePrompt(id: string) { await apiFetch(`/api/prompts/${id}`, { method: "DELETE" }); }
+export async function deletePrompt(id: string) {
+  await apiFetch(`/api/prompts/${id}`, { method: "DELETE" });
+}
 
 export async function register(input: { email: string; password: string; name?: string; rememberMe?: boolean }) {
   return authenticate("/api/auth/register", input);
@@ -374,14 +415,14 @@ export async function login(input: { email: string; password: string; rememberMe
 }
 async function authenticate(path: string, input: object) {
   const response = await apiFetch(path, { method: "POST", body: JSON.stringify(input) });
-  const payload = await response.json() as { user: AuthUser };
+  const payload = (await response.json()) as { user: AuthUser };
   removeStorage(legacyTokenKey);
   return payload.user;
 }
 export async function fetchCurrentUser() {
   try {
     const response = await apiFetch("/api/auth/me");
-    const payload = await response.json() as { user: AuthUser; authenticated: boolean; csrfToken?: string };
+    const payload = (await response.json()) as { user: AuthUser; authenticated: boolean; csrfToken?: string };
     if (payload.csrfToken) csrfToken = payload.csrfToken;
     removeStorage(legacyTokenKey);
     return { user: payload.user, authenticated: payload.authenticated };
@@ -486,7 +527,11 @@ export async function logoutAllSessions() {
   }
 }
 
-export async function streamChat(request: ChatStreamRequest, onEvent: (event: ChatStreamEvent) => void, signal?: AbortSignal) {
+export async function streamChat(
+  request: ChatStreamRequest,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal
+) {
   const buildRequest = () => ({
     method: "POST",
     credentials: "include" as const,
@@ -509,7 +554,7 @@ export async function streamChat(request: ChatStreamRequest, onEvent: (event: Ch
     }
   }
   await ensureOk(response);
-  if (!response.body) throw new Error("当前浏览器不支持流式响应。" );
+  if (!response.body) throw new Error("当前浏览器不支持流式响应。");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -527,11 +572,13 @@ export async function streamChat(request: ChatStreamRequest, onEvent: (event: Ch
         if (event.type === "message_done") receivedDone = true;
         if (event.type === "error") streamError = event.message;
         onEvent(event);
-      } catch { /* Ignore malformed keep-alive events. */ }
+      } catch {
+        /* Ignore malformed keep-alive events. */
+      }
     }
   }
   if (streamError) throw new Error(streamError);
-  if (!receivedDone) throw new Error("连接提前结束，回答可能不完整，请重新发送。" );
+  if (!receivedDone) throw new Error("连接提前结束，回答可能不完整，请重新发送。");
 }
 function parseSseBuffer(buffer: string) {
   const events: string[] = [];
@@ -540,7 +587,12 @@ function parseSseBuffer(buffer: string) {
   while (boundary !== -1) {
     const raw = remainder.slice(0, boundary);
     remainder = remainder.slice(boundary + 2);
-    const data = raw.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
+    const data = raw
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
     if (data) events.push(data);
     boundary = remainder.indexOf("\n\n");
   }
@@ -549,11 +601,13 @@ function parseSseBuffer(buffer: string) {
 async function ensureOk(response: Response) {
   if (response.ok) return;
   const body = await response.text();
-  let message = "";
+  let message: string;
   try {
     const payload = JSON.parse(body) as { message?: string; error?: string | object };
-    message = typeof payload.error === "string" ? payload.error : payload.message ?? "";
-  } catch { message = body; }
+    message = typeof payload.error === "string" ? payload.error : (payload.message ?? "");
+  } catch {
+    message = body;
+  }
   const error = new Error(message || `请求失败（${response.status}）`) as Error & { status?: number };
   error.status = response.status;
   throw error;

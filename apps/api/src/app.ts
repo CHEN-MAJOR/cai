@@ -22,9 +22,7 @@ import { webRoutes } from "./modules/web/web.routes.js";
 import multipart from "@fastify/multipart";
 
 const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const normalizedOrigins = new Set(
-  allowedOrigins.map((origin) => normalizeOrigin(origin)).filter(Boolean)
-);
+const normalizedOrigins = new Set(allowedOrigins.map((origin) => normalizeOrigin(origin)).filter(Boolean));
 const requestIdPattern = /^[A-Za-z0-9._:-]{8,128}$/;
 
 export async function buildApp() {
@@ -32,9 +30,7 @@ export async function buildApp() {
     trustProxy: env.TRUST_PROXY,
     genReqId: (request) => {
       const incoming = request.headers["x-request-id"];
-      return typeof incoming === "string" && requestIdPattern.test(incoming)
-        ? incoming
-        : randomUUID();
+      return typeof incoming === "string" && requestIdPattern.test(incoming) ? incoming : randomUUID();
     },
     logger: {
       level: env.NODE_ENV === "development" ? "info" : "warn"
@@ -47,9 +43,7 @@ export async function buildApp() {
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: "cross-origin" },
     xFrameOptions: { action: "deny" },
-    hsts: env.NODE_ENV === "production"
-      ? { maxAge: 15552000, includeSubDomains: true }
-      : false
+    hsts: env.NODE_ENV === "production" ? { maxAge: 15552000, includeSubDomains: true } : false
   });
   await app.register(cors, {
     origin: allowedOrigins,
@@ -110,9 +104,7 @@ export async function buildApp() {
 
   app.setErrorHandler((error, request, reply) => {
     const err = error as Error & { statusCode?: number };
-    const statusCode = typeof err.statusCode === "number" && err.statusCode >= 400
-      ? err.statusCode
-      : 500;
+    const statusCode = typeof err.statusCode === "number" && err.statusCode >= 400 ? err.statusCode : 500;
     if (statusCode >= 500) {
       request.log.error({ err }, "request failed");
       captureException(err, {

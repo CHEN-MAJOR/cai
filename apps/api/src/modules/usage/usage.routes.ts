@@ -6,56 +6,47 @@ import { resolveUser } from "../../lib/identity.js";
 import { prisma } from "../../lib/prisma.js";
 
 export async function usageRoutes(app: FastifyInstance) {
-  app.get(
-    "/usage",
-    { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
-    async (request) => {
-      const user = await resolveUser(request);
-      return getUsageSummary(user.id);
-    }
-  );
+  app.get("/usage", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request) => {
+    const user = await resolveUser(request);
+    return getUsageSummary(user.id);
+  });
 }
 
 async function getUsageSummary(userId: string): Promise<UsageSummary> {
   const weekStart = startOfWeek(new Date());
   const weekEnd = addDays(weekStart, 7);
 
-  const [weekConversations, weekMessages, allTime, allTimeActiveConversations] =
-    await Promise.all([
-      prisma.conversation.count({
-        where: { userId, createdAt: { gte: weekStart, lt: weekEnd } }
-      }),
-      prisma.message.findMany({
-        where: {
-          conversation: { userId },
-          createdAt: { gte: weekStart, lt: weekEnd }
-        },
-        select: {
-          conversationId: true,
-          role: true,
-          aiProvider: true,
-          aiModel: true,
-          promptTokens: true,
-          completionTokens: true,
-          totalTokens: true,
-          createdAt: true
-        }
-      }),
-      getAllTimeTotals(userId),
-      prisma.message.groupBy({
-        by: ["conversationId"],
-        where: { conversation: { userId } }
-      })
-    ]);
+  const [weekConversations, weekMessages, allTime, allTimeActiveConversations] = await Promise.all([
+    prisma.conversation.count({
+      where: { userId, createdAt: { gte: weekStart, lt: weekEnd } }
+    }),
+    prisma.message.findMany({
+      where: {
+        conversation: { userId },
+        createdAt: { gte: weekStart, lt: weekEnd }
+      },
+      select: {
+        conversationId: true,
+        role: true,
+        aiProvider: true,
+        aiModel: true,
+        promptTokens: true,
+        completionTokens: true,
+        totalTokens: true,
+        createdAt: true
+      }
+    }),
+    getAllTimeTotals(userId),
+    prisma.message.groupBy({
+      by: ["conversationId"],
+      where: { conversation: { userId } }
+    })
+  ]);
 
-  const assistantMessages = weekMessages.filter(
-    (message) => message.role === "ASSISTANT"
-  );
+  const assistantMessages = weekMessages.filter((message) => message.role === "ASSISTANT");
   const weekTotals: UsageTotals = {
     conversations: weekConversations,
-    activeConversations: new Set(
-      weekMessages.map((message) => message.conversationId)
-    ).size,
+    activeConversations: new Set(weekMessages.map((message) => message.conversationId)).size,
     messages: weekMessages.length,
     userMessages: weekMessages.filter((message) => message.role === "USER").length,
     assistantMessages: assistantMessages.length,
@@ -79,13 +70,7 @@ async function getUsageSummary(userId: string): Promise<UsageSummary> {
 }
 
 async function getAllTimeTotals(userId: string): Promise<UsageTotals> {
-  const [
-    conversations,
-    messages,
-    userMessages,
-    assistantMessages,
-    tokenTotals
-  ] = await Promise.all([
+  const [conversations, messages, userMessages, assistantMessages, tokenTotals] = await Promise.all([
     prisma.conversation.count({ where: { userId } }),
     prisma.message.count({ where: { conversation: { userId } } }),
     prisma.message.count({
@@ -147,8 +132,7 @@ function buildModelBreakdown(
   }
 
   return [...groups.values()].sort(
-    (left, right) =>
-      right.totalTokens - left.totalTokens || right.messages - left.messages
+    (left, right) => right.totalTokens - left.totalTokens || right.messages - left.messages
   );
 }
 

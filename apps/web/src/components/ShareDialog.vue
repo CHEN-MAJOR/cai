@@ -50,13 +50,15 @@ function resetState() {
 function formatDate(value: string | null) {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat("zh-CN", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(date);
 }
 
 async function loadStatus() {
@@ -101,7 +103,7 @@ async function copyLink() {
     await navigator.clipboard.writeText(link.value);
     isCopied.value = true;
     if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => isCopied.value = false, 1_800);
+    copyTimer = setTimeout(() => (isCopied.value = false), 1_800);
   } catch {
     linkInput.value?.select();
     error.value = "复制失败，请手动复制链接。";
@@ -126,21 +128,28 @@ async function revokeShare() {
   }
 }
 
-watch([() => props.open, () => props.conversationId], ([open]) => {
-  if (!open) {
+watch(
+  [() => props.open, () => props.conversationId],
+  ([open]) => {
+    if (!open) {
+      resetState();
+      return;
+    }
     resetState();
-    return;
-  }
-  resetState();
-  void loadStatus();
-}, { immediate: true });
+    void loadStatus();
+  },
+  { immediate: true }
+);
 
-watch(() => props.open, (open) => {
-  if (!open && copyTimer) {
-    clearTimeout(copyTimer);
-    copyTimer = undefined;
+watch(
+  () => props.open,
+  (open) => {
+    if (!open && copyTimer) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
   }
-});
+);
 </script>
 
 <template>
@@ -156,7 +165,10 @@ watch(() => props.open, (open) => {
           <button type="button" aria-label="关闭分享设置" @click="emit('close')"><X :size="18" /></button>
         </header>
 
-        <p class="share-dialog-intro">将<strong>{{ title || "当前对话" }}</strong>以只读方式分享给他人，访客无需登录即可查看。</p>
+        <p class="share-dialog-intro">
+          将<strong>{{ title || "当前对话" }}</strong
+          >以只读方式分享给他人，访客无需登录即可查看。
+        </p>
 
         <div v-if="isLoading" class="share-loading" role="status">
           <LoaderCircle class="spin" :size="16" />
@@ -186,7 +198,13 @@ watch(() => props.open, (open) => {
           </label>
 
           <div v-if="link" class="share-link-row">
-            <input ref="linkInput" :value="link" readonly aria-label="分享链接" @focus="($event.target as HTMLInputElement).select()" />
+            <input
+              ref="linkInput"
+              :value="link"
+              readonly
+              aria-label="分享链接"
+              @focus="($event.target as HTMLInputElement).select()"
+            />
             <button type="button" :aria-label="isCopied ? '已复制' : '复制分享链接'" @click="copyLink">
               <Check v-if="isCopied" :size="15" /><Copy v-else :size="15" />
               {{ isCopied ? "已复制" : "复制" }}
@@ -206,7 +224,13 @@ watch(() => props.open, (open) => {
               <LoaderCircle v-if="isBusy" class="spin" :size="15" /><Link2 v-else :size="15" />
               {{ status?.active ? "重新生成链接" : "创建分享链接" }}
             </button>
-            <button v-if="status?.active" type="button" class="share-danger" :disabled="isBusy" @click="confirmRevoke = true">
+            <button
+              v-if="status?.active"
+              type="button"
+              class="share-danger"
+              :disabled="isBusy"
+              @click="confirmRevoke = true"
+            >
               <Trash2 :size="15" />关闭分享
             </button>
           </div>

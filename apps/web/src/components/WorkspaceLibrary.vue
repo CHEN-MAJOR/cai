@@ -47,24 +47,28 @@ export interface PromptLibraryDraft {
   category?: string;
 }
 
-const props = withDefaults(defineProps<{
-  groups: ConversationGroupLibraryItem[];
-  prompts: CloudPromptLibraryItem[];
-  activeGroupId?: string | null;
-  totalConversationCount?: number;
-  initialTab?: WorkspaceLibraryTab;
-  loading?: boolean;
-  syncing?: boolean;
-  busyId?: string | null;
-  syncError?: string;
-}>(), {
-  activeGroupId: null,
-  initialTab: "groups",
-  loading: false,
-  syncing: false,
-  busyId: null,
-  syncError: ""
-});
+const props = withDefaults(
+  defineProps<{
+    groups: ConversationGroupLibraryItem[];
+    prompts: CloudPromptLibraryItem[];
+    activeGroupId?: string | null;
+    totalConversationCount?: number;
+    initialTab?: WorkspaceLibraryTab;
+    loading?: boolean;
+    syncing?: boolean;
+    busyId?: string | null;
+    syncError?: string;
+  }>(),
+  {
+    activeGroupId: null,
+    totalConversationCount: 0,
+    initialTab: "groups",
+    loading: false,
+    syncing: false,
+    busyId: null,
+    syncError: ""
+  }
+);
 
 const emit = defineEmits<{
   close: [];
@@ -95,28 +99,30 @@ const pendingDelete = ref<{ type: "group" | "prompt"; id: string } | null>(null)
 
 const filteredGroups = computed(() => {
   const value = query.value.trim().toLocaleLowerCase();
-  return value
-    ? props.groups.filter((group) => group.name.toLocaleLowerCase().includes(value))
-    : props.groups;
+  return value ? props.groups.filter((group) => group.name.toLocaleLowerCase().includes(value)) : props.groups;
 });
 
 const filteredPrompts = computed(() => {
   const value = query.value.trim().toLocaleLowerCase();
   if (!value) return props.prompts;
   return props.prompts.filter((prompt) =>
-    [prompt.title, prompt.description, prompt.category, prompt.content]
-      .some((field) => field?.toLocaleLowerCase().includes(value))
+    [prompt.title, prompt.description, prompt.category, prompt.content].some((field) =>
+      field?.toLocaleLowerCase().includes(value)
+    )
   );
 });
 
 const promptEditorValid = computed(() => Boolean(promptTitle.value.trim() && promptContent.value.trim()));
-const displayedConversationTotal = computed(() =>
-  props.totalConversationCount ?? props.groups.reduce((total, group) => total + group.conversationCount, 0)
+const displayedConversationTotal = computed(
+  () => props.totalConversationCount ?? props.groups.reduce((total, group) => total + group.conversationCount, 0)
 );
 
-watch(() => props.initialTab, (tab) => {
-  activeTab.value = tab;
-});
+watch(
+  () => props.initialTab,
+  (tab) => {
+    activeTab.value = tab;
+  }
+);
 
 watch(activeTab, () => {
   query.value = "";
@@ -207,9 +213,7 @@ function submitPrompt() {
 }
 
 function requestDelete(type: "group" | "prompt", id: string) {
-  pendingDelete.value = pendingDelete.value?.type === type && pendingDelete.value.id === id
-    ? null
-    : { type, id };
+  pendingDelete.value = pendingDelete.value?.type === type && pendingDelete.value.id === id ? null : { type, id };
 }
 
 function confirmDelete() {
@@ -249,11 +253,20 @@ function confirmDelete() {
     <div class="workspace-library__toolbar">
       <label class="workspace-library__search">
         <Search :size="15" />
-        <span class="visually-hidden">搜索{{ activeTab === 'groups' ? '分组' : '提示词' }}</span>
-        <input v-model="query" type="search" :placeholder="activeTab === 'groups' ? '搜索会话分组' : '搜索标题、分类或内容'" />
+        <span class="visually-hidden">搜索{{ activeTab === "groups" ? "分组" : "提示词" }}</span>
+        <input
+          v-model="query"
+          type="search"
+          :placeholder="activeTab === 'groups' ? '搜索会话分组' : '搜索标题、分类或内容'"
+        />
         <button v-if="query" type="button" aria-label="清除搜索" @click="query = ''"><X :size="13" /></button>
       </label>
-      <button v-if="activeTab === 'groups'" type="button" class="workspace-library__primary" @click="startGroupCreation">
+      <button
+        v-if="activeTab === 'groups'"
+        type="button"
+        class="workspace-library__primary"
+        @click="startGroupCreation"
+      >
         <FolderPlus :size="15" />新分组
       </button>
       <button v-else type="button" class="workspace-library__primary" @click="openPromptCreator">
@@ -265,12 +278,12 @@ function confirmDelete() {
       <div>
         <CloudOff v-if="syncError" :size="14" />
         <Cloud v-else :size="14" />
-        <span>{{ syncError || (syncing ? '正在同步云端数据…' : '提示词已启用云端同步') }}</span>
+        <span>{{ syncError || (syncing ? "正在同步云端数据…" : "提示词已启用云端同步") }}</span>
       </div>
       <button type="button" :disabled="syncing" @click="emit('sync')">
         <LoaderCircle v-if="syncing" :size="13" class="workspace-library__spin" />
         <RefreshCw v-else :size="13" />
-        {{ syncing ? '同步中' : '立即同步' }}
+        {{ syncing ? "同步中" : "立即同步" }}
       </button>
     </div>
 
@@ -283,7 +296,13 @@ function confirmDelete() {
       <template v-else-if="activeTab === 'groups'">
         <form v-if="isCreatingGroup" class="workspace-library__inline-form" @submit.prevent="submitGroupCreation">
           <span class="workspace-library__folder-dot"><FolderOpen :size="15" /></span>
-          <input v-model="newGroupName" autofocus maxlength="40" placeholder="输入分组名称" @keydown.esc="cancelGroupEditor" />
+          <input
+            v-model="newGroupName"
+            autofocus
+            maxlength="40"
+            placeholder="输入分组名称"
+            @keydown.esc="cancelGroupEditor"
+          />
           <button type="submit" :disabled="!newGroupName.trim()" aria-label="创建分组"><Check :size="15" /></button>
           <button type="button" aria-label="取消" @click="cancelGroupEditor"><X :size="15" /></button>
         </form>
@@ -300,26 +319,45 @@ function confirmDelete() {
             <b>{{ displayedConversationTotal }}</b>
           </button>
 
-          <article v-for="group in filteredGroups" :key="group.id" class="workspace-library__group" :class="{ active: activeGroupId === group.id }">
+          <article
+            v-for="group in filteredGroups"
+            :key="group.id"
+            class="workspace-library__group"
+            :class="{ active: activeGroupId === group.id }"
+          >
             <template v-if="editingGroupId === group.id">
               <form class="workspace-library__inline-form embedded" @submit.prevent="submitGroupRename">
-                <span class="workspace-library__folder-dot" :style="group.color ? { color: group.color } : undefined"><FolderOpen :size="15" /></span>
+                <span class="workspace-library__folder-dot" :style="group.color ? { color: group.color } : undefined"
+                  ><FolderOpen :size="15"
+                /></span>
                 <input v-model="groupNameDraft" autofocus maxlength="40" @keydown.esc="cancelGroupEditor" />
-                <button type="submit" :disabled="!groupNameDraft.trim()" aria-label="保存名称"><Check :size="15" /></button>
+                <button type="submit" :disabled="!groupNameDraft.trim()" aria-label="保存名称">
+                  <Check :size="15" />
+                </button>
                 <button type="button" aria-label="取消" @click="cancelGroupEditor"><X :size="15" /></button>
               </form>
             </template>
             <template v-else>
               <button type="button" class="workspace-library__group-main" @click="emit('select-group', group.id)">
-                <span class="workspace-library__folder-dot" :style="group.color ? { color: group.color } : undefined"><FolderOpen :size="15" /></span>
+                <span class="workspace-library__folder-dot" :style="group.color ? { color: group.color } : undefined"
+                  ><FolderOpen :size="15"
+                /></span>
                 <span>
                   <strong>{{ group.name }}</strong>
-                  <small>{{ group.conversationCount }} 个会话<span v-if="formatDate(group.updatedAt)"> · {{ formatDate(group.updatedAt) }}</span></small>
+                  <small
+                    >{{ group.conversationCount }} 个会话<span v-if="formatDate(group.updatedAt)">
+                      · {{ formatDate(group.updatedAt) }}</span
+                    ></small
+                  >
                 </span>
               </button>
               <div v-if="!group.isSystem" class="workspace-library__row-actions">
-                <button type="button" aria-label="重命名分组" @click="startGroupRename(group)"><Pencil :size="14" /></button>
-                <button type="button" class="danger" aria-label="删除分组" @click="requestDelete('group', group.id)"><Trash2 :size="14" /></button>
+                <button type="button" aria-label="重命名分组" @click="startGroupRename(group)">
+                  <Pencil :size="14" />
+                </button>
+                <button type="button" class="danger" aria-label="删除分组" @click="requestDelete('group', group.id)">
+                  <Trash2 :size="14" />
+                </button>
               </div>
               <LoaderCircle v-if="busyId === group.id" :size="15" class="workspace-library__spin" />
             </template>
@@ -328,8 +366,8 @@ function confirmDelete() {
 
         <div v-if="!filteredGroups.length && !isCreatingGroup" class="workspace-library__empty">
           <span><FolderTree :size="22" /></span>
-          <strong>{{ query ? '没有匹配的分组' : '用分组整理你的会话' }}</strong>
-          <p>{{ query ? '试试其他关键词。' : '按项目、客户或主题归纳会话，查找内容更轻松。' }}</p>
+          <strong>{{ query ? "没有匹配的分组" : "用分组整理你的会话" }}</strong>
+          <p>{{ query ? "试试其他关键词。" : "按项目、客户或主题归纳会话，查找内容更轻松。" }}</p>
           <button v-if="!query" type="button" @click="startGroupCreation"><Plus :size="14" />创建第一个分组</button>
         </div>
       </template>
@@ -337,21 +375,32 @@ function confirmDelete() {
       <template v-else>
         <form v-if="promptEditorOpen" class="workspace-library__prompt-editor" @submit.prevent="submitPrompt">
           <div class="workspace-library__editor-heading">
-            <div><Sparkles :size="15" /><strong>{{ editingPromptId ? '编辑提示词' : '创建云端提示词' }}</strong></div>
+            <div>
+              <Sparkles :size="15" /><strong>{{ editingPromptId ? "编辑提示词" : "创建云端提示词" }}</strong>
+            </div>
             <button type="button" aria-label="关闭编辑器" @click="closePromptEditor"><X :size="16" /></button>
           </div>
           <div class="workspace-library__field-row">
             <label>名称<input v-model="promptTitle" maxlength="60" placeholder="例如：周报整理助手" /></label>
             <label>分类<input v-model="promptCategory" maxlength="24" placeholder="例如：效率" /></label>
           </div>
-          <label>用途说明<input v-model="promptDescription" maxlength="120" placeholder="简要说明适合什么场景（可选）" /></label>
-          <label>提示词内容<textarea v-model="promptContent" rows="6" maxlength="12000" placeholder="写下角色、任务、输入要求和输出格式…" /></label>
+          <label
+            >用途说明<input v-model="promptDescription" maxlength="120" placeholder="简要说明适合什么场景（可选）"
+          /></label>
+          <label
+            >提示词内容<textarea
+              v-model="promptContent"
+              rows="6"
+              maxlength="12000"
+              placeholder="写下角色、任务、输入要求和输出格式…"
+            />
+          </label>
           <div class="workspace-library__editor-footer">
             <span>{{ promptContent.length.toLocaleString() }} / 12,000</span>
             <div>
               <button type="button" class="workspace-library__secondary" @click="closePromptEditor">取消</button>
               <button type="submit" class="workspace-library__primary" :disabled="!promptEditorValid">
-                <Check :size="14" />{{ editingPromptId ? '保存修改' : '创建并同步' }}
+                <Check :size="14" />{{ editingPromptId ? "保存修改" : "创建并同步" }}
               </button>
             </div>
           </div>
@@ -360,20 +409,26 @@ function confirmDelete() {
         <div class="workspace-library__prompt-grid">
           <article v-for="prompt in filteredPrompts" :key="prompt.id" class="workspace-library__prompt-card">
             <div class="workspace-library__prompt-top">
-              <span>{{ prompt.category || '我的提示词' }}</span>
+              <span>{{ prompt.category || "我的提示词" }}</span>
               <i :class="{ unsynced: prompt.isSynced === false }">
                 <CloudOff v-if="prompt.isSynced === false" :size="12" />
                 <Cloud v-else :size="12" />
-                {{ prompt.isSynced === false ? '待同步' : '已同步' }}
+                {{ prompt.isSynced === false ? "待同步" : "已同步" }}
               </i>
             </div>
             <strong>{{ prompt.title }}</strong>
             <p>{{ prompt.description || prompt.content }}</p>
             <small v-if="formatDate(prompt.updatedAt)">更新于 {{ formatDate(prompt.updatedAt) }}</small>
             <footer>
-              <button type="button" class="workspace-library__use" @click="emit('use-prompt', prompt)"><Sparkles :size="13" />使用</button>
-              <button type="button" aria-label="编辑提示词" @click="openPromptEditor(prompt)"><Pencil :size="13" /></button>
-              <button type="button" class="danger" aria-label="删除提示词" @click="requestDelete('prompt', prompt.id)"><Trash2 :size="13" /></button>
+              <button type="button" class="workspace-library__use" @click="emit('use-prompt', prompt)">
+                <Sparkles :size="13" />使用
+              </button>
+              <button type="button" aria-label="编辑提示词" @click="openPromptEditor(prompt)">
+                <Pencil :size="13" />
+              </button>
+              <button type="button" class="danger" aria-label="删除提示词" @click="requestDelete('prompt', prompt.id)">
+                <Trash2 :size="13" />
+              </button>
               <LoaderCircle v-if="busyId === prompt.id" :size="14" class="workspace-library__spin" />
             </footer>
           </article>
@@ -381,8 +436,8 @@ function confirmDelete() {
 
         <div v-if="!filteredPrompts.length && !promptEditorOpen" class="workspace-library__empty">
           <span><Sparkles :size="22" /></span>
-          <strong>{{ query ? '没有匹配的提示词' : '建立你的提示词资料库' }}</strong>
-          <p>{{ query ? '试试搜索标题、分类或提示词正文。' : '创建一次，多设备同步并随时复用。' }}</p>
+          <strong>{{ query ? "没有匹配的提示词" : "建立你的提示词资料库" }}</strong>
+          <p>{{ query ? "试试搜索标题、分类或提示词正文。" : "创建一次，多设备同步并随时复用。" }}</p>
           <button v-if="!query" type="button" @click="openPromptCreator"><Plus :size="14" />创建第一个提示词</button>
         </div>
       </template>
@@ -391,7 +446,12 @@ function confirmDelete() {
     <div v-if="pendingDelete" class="workspace-library__confirm" role="alert">
       <div>
         <Trash2 :size="16" />
-        <span><strong>确认删除？</strong><small>{{ pendingDelete.type === 'group' ? '分组内的会话将回到未分组。' : '删除后将同步到所有设备。' }}</small></span>
+        <span
+          ><strong>确认删除？</strong
+          ><small>{{
+            pendingDelete.type === "group" ? "分组内的会话将回到未分组。" : "删除后将同步到所有设备。"
+          }}</small></span
+        >
       </div>
       <button type="button" @click="pendingDelete = null">取消</button>
       <button type="button" class="danger" @click="confirmDelete">确认删除</button>

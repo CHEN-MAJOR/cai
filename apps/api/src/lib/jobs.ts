@@ -155,10 +155,12 @@ export function startEmbeddingWorker() {
       error: error.message
     });
     if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      void prisma.knowledgeDocument.updateMany({
-        where: { id: job.data.documentId },
-        data: { status: "FAILED" }
-      }).catch(() => undefined);
+      void prisma.knowledgeDocument
+        .updateMany({
+          where: { id: job.data.documentId },
+          data: { status: "FAILED" }
+        })
+        .catch(() => undefined);
     }
   });
   worker.on("error", (error) => {

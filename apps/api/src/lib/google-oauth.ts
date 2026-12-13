@@ -50,7 +50,7 @@ export async function exchangeGoogleCode(code: string) {
     signal: AbortSignal.timeout(15_000)
   } as RequestInit & { dispatcher?: ProxyAgent });
 
-  const payload = await response.json().catch(() => null) as {
+  const payload = (await response.json().catch(() => null)) as {
     access_token?: string;
     error?: string;
     error_description?: string;
@@ -77,7 +77,7 @@ export async function fetchGoogleIdentity(accessToken: string) {
     throw new Error(`Google userinfo failed: ${response.status}`);
   }
 
-  const profile = await response.json() as {
+  const profile = (await response.json()) as {
     sub?: string;
     email?: string;
     email_verified?: boolean;
@@ -102,10 +102,7 @@ export async function fetchGoogleIdentity(accessToken: string) {
 
 function getProxyDispatcher() {
   const proxyUrl =
-    process.env.HTTPS_PROXY ??
-    process.env.HTTP_PROXY ??
-    process.env.https_proxy ??
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy;
 
   if (!proxyUrl) return undefined;
   proxyDispatcher ??= new ProxyAgent(proxyUrl);

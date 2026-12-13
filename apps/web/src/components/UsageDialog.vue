@@ -119,13 +119,9 @@ function formatNumber(value: number) {
 
 function modelLabel(item: UsageModelBreakdown) {
   if (!item.provider && !item.model) return "未记录模型";
-  const option = chatStore.aiModels.find(
-    (model) => model.provider === item.provider && model.model === item.model
-  );
+  const option = chatStore.aiModels.find((model) => model.provider === item.provider && model.model === item.model);
   if (option) return `${option.providerLabel} · ${option.label}`;
-  const providerLabel = item.provider
-    ? (providerLabels[item.provider] ?? item.provider)
-    : "";
+  const providerLabel = item.provider ? (providerLabels[item.provider] ?? item.provider) : "";
   return [providerLabel, item.model].filter(Boolean).join(" · ");
 }
 
@@ -149,14 +145,23 @@ function close() {
       <section ref="dialog" class="usage-dialog" role="dialog" aria-modal="true" aria-labelledby="usage-title">
         <header class="usage-header">
           <span class="usage-header-icon"><ChartColumn :size="18" /></span>
-          <div><p>USAGE ANALYTICS</p><h2 id="usage-title">用量统计</h2></div>
-          <button class="usage-icon-button" type="button" title="刷新" :disabled="loading" @click="load"><RefreshCw :class="{ spin: loading }" :size="17" /></button>
+          <div>
+            <p>USAGE ANALYTICS</p>
+            <h2 id="usage-title">用量统计</h2>
+          </div>
+          <button class="usage-icon-button" type="button" title="刷新" :disabled="loading" @click="load">
+            <RefreshCw :class="{ spin: loading }" :size="17" />
+          </button>
           <button class="usage-icon-button" type="button" title="关闭" @click="close"><X :size="18" /></button>
         </header>
 
         <div class="usage-body">
-          <div v-if="loading && !summary" class="usage-loading"><LoaderCircle class="spin" :size="22" /><span>正在统计本周用量</span></div>
-          <div v-else-if="error" class="usage-error"><span>{{ error }}</span><button type="button" @click="load">重试</button></div>
+          <div v-if="loading && !summary" class="usage-loading">
+            <LoaderCircle class="spin" :size="22" /><span>正在统计本周用量</span>
+          </div>
+          <div v-else-if="error" class="usage-error">
+            <span>{{ error }}</span><button type="button" @click="load">重试</button>
+          </div>
           <template v-else-if="summary">
             <div class="usage-range">
               <span>本周</span>
@@ -165,26 +170,64 @@ function close() {
             </div>
 
             <div class="usage-metrics">
-              <div class="usage-metric"><span>新增会话</span><strong>{{ formatNumber(summary.week.conversations) }}</strong><small>本周创建</small></div>
-              <div class="usage-metric"><span>消息</span><strong>{{ formatNumber(summary.week.messages) }}</strong><small>{{ formatNumber(summary.week.userMessages) }} 条提问</small></div>
-              <div class="usage-metric"><span>AI 回复</span><strong>{{ formatNumber(summary.week.assistantMessages) }}</strong><small>模型回答</small></div>
-              <div class="usage-metric"><span>Token</span><strong>{{ formatNumber(summary.week.totalTokens) }}</strong><small>{{ formatNumber(summary.week.promptTokens) }} 输入 / {{ formatNumber(summary.week.completionTokens) }} 输出</small></div>
+              <div class="usage-metric">
+                <span>新增会话</span><strong>{{ formatNumber(summary.week.conversations) }}</strong
+                ><small>本周创建</small>
+              </div>
+              <div class="usage-metric">
+                <span>消息</span><strong>{{ formatNumber(summary.week.messages) }}</strong
+                ><small>{{ formatNumber(summary.week.userMessages) }} 条提问</small>
+              </div>
+              <div class="usage-metric">
+                <span>AI 回复</span><strong>{{ formatNumber(summary.week.assistantMessages) }}</strong
+                ><small>模型回答</small>
+              </div>
+              <div class="usage-metric">
+                <span>Token</span><strong>{{ formatNumber(summary.week.totalTokens) }}</strong
+                ><small
+                  >{{ formatNumber(summary.week.promptTokens) }} 输入 /
+                  {{ formatNumber(summary.week.completionTokens) }} 输出</small
+                >
+              </div>
             </div>
 
             <section v-if="summary.quota.weeklyTokenLimit > 0" class="usage-quota">
-              <div class="usage-section-head"><h3>本周 Token 额度</h3><small>{{ formatNumber(summary.quota.used) }} / {{ formatNumber(summary.quota.weeklyTokenLimit) }}</small></div>
-              <div class="usage-progress"><span :class="{ warning: (summary.quota.percent ?? 0) >= 80 }" :style="{ width: `${summary.quota.percent ?? 0}%` }" /></div>
-              <p>剩余 {{ formatNumber(summary.quota.remaining ?? 0) }} Token · 已使用 {{ summary.quota.percent ?? 0 }}%</p>
+              <div class="usage-section-head">
+                <h3>本周 Token 额度</h3>
+                <small
+                  >{{ formatNumber(summary.quota.used) }} / {{ formatNumber(summary.quota.weeklyTokenLimit) }}</small
+                >
+              </div>
+              <div class="usage-progress">
+                <span
+                  :class="{ warning: (summary.quota.percent ?? 0) >= 80 }"
+                  :style="{ width: `${summary.quota.percent ?? 0}%` }"
+                />
+              </div>
+              <p>
+                剩余 {{ formatNumber(summary.quota.remaining ?? 0) }} Token · 已使用 {{ summary.quota.percent ?? 0 }}%
+              </p>
             </section>
             <section v-else class="usage-quota usage-quota-unset">
-              <div class="usage-section-head"><h3>本周 Token 额度</h3><small>未设置</small></div>
+              <div class="usage-section-head">
+                <h3>本周 Token 额度</h3>
+                <small>未设置</small>
+              </div>
               <p>在服务端设置 WEEKLY_TOKEN_QUOTA 后，这里会显示剩余额度。</p>
             </section>
 
             <section class="usage-chart">
-              <div class="usage-section-head"><h3>每日用量</h3><small>Token / 消息</small></div>
+              <div class="usage-section-head">
+                <h3>每日用量</h3>
+                <small>Token / 消息</small>
+              </div>
               <div class="usage-bars">
-                <div v-for="day in summary.byDay" :key="day.date" class="usage-bar-item" :class="{ today: day.date === todayKey }">
+                <div
+                  v-for="day in summary.byDay"
+                  :key="day.date"
+                  class="usage-bar-item"
+                  :class="{ today: day.date === todayKey }"
+                >
                   <em>{{ formatNumber(day.totalTokens || day.messages) }}</em>
                   <div class="usage-bar-track"><span :style="{ height: dayBarHeight(day) }" /></div>
                   <strong>{{ dayLabel(day.date) }}</strong>
@@ -194,11 +237,24 @@ function close() {
             </section>
 
             <section class="usage-models">
-              <div class="usage-section-head"><h3>模型分布</h3><small>本周 Token</small></div>
+              <div class="usage-section-head">
+                <h3>模型分布</h3>
+                <small>本周 Token</small>
+              </div>
               <p v-if="!summary.byModel.length" class="usage-empty">本周还没有模型调用记录。</p>
-              <div v-for="item in summary.byModel" :key="`${item.provider ?? ''}::${item.model ?? ''}`" class="usage-model-row">
-                <span class="usage-model-mark" :data-provider="item.provider ?? ''">{{ providerMark(item.provider) }}</span>
-                <div class="usage-model-copy"><strong>{{ modelLabel(item) }}</strong><small>{{ formatNumber(item.messages) }} 次回复 · {{ formatNumber(item.totalTokens) }} Token</small></div>
+              <div
+                v-for="item in summary.byModel"
+                :key="`${item.provider ?? ''}::${item.model ?? ''}`"
+                class="usage-model-row"
+              >
+                <span class="usage-model-mark" :data-provider="item.provider ?? ''">{{
+                  providerMark(item.provider)
+                }}</span>
+                <div class="usage-model-copy">
+                  <strong>{{ modelLabel(item) }}</strong><small
+                    >{{ formatNumber(item.messages) }} 次回复 · {{ formatNumber(item.totalTokens) }} Token</small
+                  >
+                </div>
                 <div class="usage-model-bar"><span :style="{ width: `${modelPercent(item)}%` }" /></div>
                 <em>{{ modelPercent(item) }}%</em>
               </div>

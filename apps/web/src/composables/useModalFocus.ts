@@ -1,9 +1,4 @@
-import {
-  nextTick,
-  onBeforeUnmount,
-  watch,
-  type Ref
-} from "vue";
+import { nextTick, onBeforeUnmount, watch, type Ref } from "vue";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -20,21 +15,21 @@ const FOCUSABLE_SELECTOR = [
 ].join(",");
 
 function isFocusable(element: HTMLElement) {
-  return !element.matches(":disabled")
-    && !element.hasAttribute("disabled")
-    && !element.hidden
-    && !element.closest("[hidden]")
-    && element.tabIndex >= 0
-    && element.getAttribute("aria-hidden") !== "true"
-    && !element.closest("[aria-hidden='true'], [inert]")
-    && element.getClientRects().length > 0
-    && getComputedStyle(element).visibility !== "hidden";
+  return (
+    !element.matches(":disabled") &&
+    !element.hasAttribute("disabled") &&
+    !element.hidden &&
+    !element.closest("[hidden]") &&
+    element.tabIndex >= 0 &&
+    element.getAttribute("aria-hidden") !== "true" &&
+    !element.closest("[aria-hidden='true'], [inert]") &&
+    element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility !== "hidden"
+  );
 }
 
 function getFocusableElements(dialog: HTMLElement) {
-  return Array.from(
-    dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-  ).filter(isFocusable);
+  return Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isFocusable);
 }
 
 function revealWithin(element: HTMLElement, container: HTMLElement) {
@@ -66,12 +61,9 @@ export function useModalFocus(
   let previouslyFocused: HTMLElement | null = null;
 
   function restoreFocus() {
-    const originalTarget = previouslyFocused?.isConnected && isFocusable(previouslyFocused)
-      ? previouslyFocused
-      : null;
-    const fallbackTarget = fallbackTrigger?.value?.isConnected && isFocusable(fallbackTrigger.value)
-      ? fallbackTrigger.value
-      : null;
+    const originalTarget = previouslyFocused?.isConnected && isFocusable(previouslyFocused) ? previouslyFocused : null;
+    const fallbackTarget =
+      fallbackTrigger?.value?.isConnected && isFocusable(fallbackTrigger.value) ? fallbackTrigger.value : null;
 
     if (!focusElement(originalTarget)) focusElement(fallbackTarget);
     previouslyFocused = null;
@@ -85,9 +77,7 @@ export function useModalFocus(
 
     if (typeof document === "undefined") return;
 
-    previouslyFocused = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
+    previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     let cancelled = false;
     document.addEventListener("keydown", handleKeydown, true);
@@ -120,9 +110,7 @@ export function useModalFocus(
       return;
     }
 
-    const activeElement = typeof document === "undefined"
-      ? null
-      : document.activeElement;
+    const activeElement = typeof document === "undefined" ? null : document.activeElement;
     const focusIsOutside = !activeElement || !dialog.contains(activeElement);
 
     if (event.shiftKey && (focusIsOutside || activeElement === firstElement)) {

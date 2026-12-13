@@ -14,9 +14,7 @@ function getTransporter() {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
     secure: env.SMTP_SECURE,
-    auth: env.SMTP_USER
-      ? { user: env.SMTP_USER, pass: env.SMTP_PASS ?? "" }
-      : undefined,
+    auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS ?? "" } : undefined,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 15_000
@@ -24,12 +22,7 @@ function getTransporter() {
   return transporter;
 }
 
-export async function sendMail(input: {
-  to: string;
-  subject: string;
-  text: string;
-  html: string;
-}) {
+export async function sendMail(input: { to: string; subject: string; text: string; html: string }) {
   const client = getTransporter();
   if (!client) return { sent: false as const, reason: "SMTP 未配置" };
   await client.sendMail({

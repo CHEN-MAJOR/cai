@@ -58,10 +58,7 @@ const accentColors: Record<string, Rgb> = {
   champagne: [159, 97, 41]
 };
 
-const classNames = computed(() => [
-  `is-${props.mood}`,
-  { "is-disabled": !props.enabled, "is-static": isStatic.value }
-]);
+const classNames = computed(() => [`is-${props.mood}`, { "is-disabled": !props.enabled, "is-static": isStatic.value }]);
 
 let context: CanvasRenderingContext2D | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -178,7 +175,9 @@ function updateDiagnostics(force = false) {
 
   element.dataset.particleCount = String(props.enabled && context ? particles.length : 0);
   element.dataset.renderCount = String(renderedFrameCount);
-  element.dataset.rendered = String(Boolean(props.enabled && hasRenderedFrame && context && width && height && particles.length));
+  element.dataset.rendered = String(
+    Boolean(props.enabled && hasRenderedFrame && context && width && height && particles.length)
+  );
   element.dataset.performance = profile.mobile ? "mobile" : profile.constrained ? "constrained" : "full";
 }
 

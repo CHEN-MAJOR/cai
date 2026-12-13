@@ -19,9 +19,7 @@ export function getEmbeddingConfig(): EmbeddingConfig | null {
 
   if (env.EMBEDDING_PROVIDER === "gemini") {
     const apiKey =
-      env.EMBEDDING_API_KEY ??
-      env.GEMINI_API_KEY ??
-      (env.AI_PROVIDER === "gemini" ? env.AI_API_KEY : undefined);
+      env.EMBEDDING_API_KEY ?? env.GEMINI_API_KEY ?? (env.AI_PROVIDER === "gemini" ? env.AI_API_KEY : undefined);
     if (!apiKey) return null;
 
     const baseUrl =
@@ -44,17 +42,13 @@ export function getEmbeddingConfig(): EmbeddingConfig | null {
   const apiKey =
     env.EMBEDDING_API_KEY ??
     env.OPENAI_API_KEY ??
-    ((env.AI_PROVIDER === "openai" || env.AI_PROVIDER === "openai-compatible")
-      ? env.AI_API_KEY
-      : undefined);
+    (env.AI_PROVIDER === "openai" || env.AI_PROVIDER === "openai-compatible" ? env.AI_API_KEY : undefined);
   if (!apiKey) return null;
 
   const baseUrl =
     env.EMBEDDING_BASE_URL ??
     env.OPENAI_BASE_URL ??
-    ((env.AI_PROVIDER === "openai" || env.AI_PROVIDER === "openai-compatible")
-      ? env.AI_BASE_URL
-      : undefined) ??
+    (env.AI_PROVIDER === "openai" || env.AI_PROVIDER === "openai-compatible" ? env.AI_BASE_URL : undefined) ??
     "https://api.openai.com/v1";
 
   return {
@@ -96,21 +90,17 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 
     if (!response.ok) {
       const body = await response.text();
-      throw new Error(
-        `Embedding provider failed: ${response.status} ${truncate(body, 400)}`
-      );
+      throw new Error(`Embedding provider failed: ${response.status} ${truncate(body, 400)}`);
     }
 
-    const payload = await response.json() as {
+    const payload = (await response.json()) as {
       data?: Array<{ index?: number; embedding?: number[] }>;
     };
     if (!Array.isArray(payload.data) || payload.data.length !== batch.length) {
       throw new Error("Embedding provider returned an invalid response");
     }
 
-    const sorted = [...payload.data].sort(
-      (left, right) => (left.index ?? 0) - (right.index ?? 0)
-    );
+    const sorted = [...payload.data].sort((left, right) => (left.index ?? 0) - (right.index ?? 0));
     for (const item of sorted) {
       if (
         !Array.isArray(item.embedding) ||
@@ -149,10 +139,7 @@ export function cosineSimilarity(left: number[], right: number[]) {
 
 function getProxyDispatcher() {
   const proxyUrl =
-    process.env.HTTPS_PROXY ??
-    process.env.HTTP_PROXY ??
-    process.env.https_proxy ??
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy;
 
   if (!proxyUrl) return undefined;
   proxyDispatcher ??= new ProxyAgent(proxyUrl);

@@ -91,13 +91,7 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     key: "gemini",
     label: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    models: [
-      "gemini-2.5-flash",
-      "gemini-3.6-flash",
-      "gemini-3.8-flash",
-      "gemini-flash-latest",
-      "gemini-pro-latest"
-    ]
+    models: ["gemini-2.5-flash", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-flash-latest", "gemini-pro-latest"]
   },
   {
     key: "claude",
@@ -145,11 +139,7 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     key: "openrouter",
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
-    models: [
-      "anthropic/claude-sonnet-4.5",
-      "x-ai/grok-4",
-      "deepseek/deepseek-chat"
-    ]
+    models: ["anthropic/claude-sonnet-4.5", "x-ai/grok-4", "deepseek/deepseek-chat"]
   }
 ];
 
@@ -252,36 +242,27 @@ export function getAiModelCatalog(): AiModelCatalog {
   };
 }
 
-export function resolveAiSelection(
-  provider?: string | null,
-  model?: string | null
-): AiModelConfig {
+export function resolveAiSelection(provider?: string | null, model?: string | null): AiModelConfig {
   const catalog = getAiModelCatalog();
   const requestedProvider = provider?.trim();
   const requestedModel = model?.trim();
   let selectedProvider = requestedProvider || catalog.defaultSelection.provider;
 
   if (!requestedProvider && requestedModel) {
-    selectedProvider =
-      catalog.models.find((option) => option.model === requestedModel)?.provider ??
-      selectedProvider;
+    selectedProvider = catalog.models.find((option) => option.model === requestedModel)?.provider ?? selectedProvider;
   }
 
-  const providerOptions = catalog.models.filter(
-    (option) => option.provider === selectedProvider
-  );
+  const providerOptions = catalog.models.filter((option) => option.provider === selectedProvider);
   if (!providerOptions.length) {
     throw new AiSelectionError(`未配置模型供应商：${selectedProvider}。`);
   }
 
   const selectedOption = requestedModel
     ? providerOptions.find((option) => option.model === requestedModel)
-    : providerOptions.find((option) => option.isDefault) ?? providerOptions[0];
+    : (providerOptions.find((option) => option.isDefault) ?? providerOptions[0]);
 
   if (!selectedOption) {
-    throw new AiSelectionError(
-      `供应商 ${selectedProvider} 不支持模型：${requestedModel}。`
-    );
+    throw new AiSelectionError(`供应商 ${selectedProvider} 不支持模型：${requestedModel}。`);
   }
 
   if (selectedOption.provider === "mock") {
@@ -320,15 +301,10 @@ function buildProviderConfigs(defaultProvider: AiProviderKey): ProviderConfig[] 
     const apiKey = values.apiKey ?? (useLegacyGlobal ? env.AI_API_KEY : undefined);
     if (!apiKey) continue;
 
-    const baseUrl =
-      values.baseUrl ??
-      (useLegacyGlobal ? env.AI_BASE_URL : undefined) ??
-      preset.baseUrl;
+    const baseUrl = values.baseUrl ?? (useLegacyGlobal ? env.AI_BASE_URL : undefined) ?? preset.baseUrl;
     let models = parseModelList(values.models);
     const useGlobalModel =
-      isDefault &&
-      Boolean(env.AI_MODEL) &&
-      (useLegacyGlobal || modelLooksCompatible(preset.key, env.AI_MODEL!));
+      isDefault && Boolean(env.AI_MODEL) && (useLegacyGlobal || modelLooksCompatible(preset.key, env.AI_MODEL!));
 
     if (!models?.length && useGlobalModel && env.AI_MODEL) {
       models = uniqueModels([env.AI_MODEL, ...preset.models]);
@@ -345,9 +321,7 @@ function buildProviderConfigs(defaultProvider: AiProviderKey): ProviderConfig[] 
   }
 
   if (defaultProvider === "custom" && env.AI_API_KEY) {
-    const models =
-      parseModelList(env.AI_MODELS) ??
-      (env.AI_MODEL ? [env.AI_MODEL] : ["gpt-4o-mini"]);
+    const models = parseModelList(env.AI_MODELS) ?? (env.AI_MODEL ? [env.AI_MODEL] : ["gpt-4o-mini"]);
     providers.push({
       key: "custom",
       label: "自定义兼容",
@@ -360,24 +334,18 @@ function buildProviderConfigs(defaultProvider: AiProviderKey): ProviderConfig[] 
   return providers;
 }
 
-function resolveDefaultSelection(
-  providers: ProviderConfig[],
-  defaultProvider: AiProviderKey
-): AiModelSelection {
+function resolveDefaultSelection(providers: ProviderConfig[], defaultProvider: AiProviderKey): AiModelSelection {
   if (defaultProvider === "mock") {
     return { provider: "mock", model: "mock" };
   }
 
-  const provider =
-    providers.find((item) => item.key === defaultProvider) ?? providers[0];
+  const provider = providers.find((item) => item.key === defaultProvider) ?? providers[0];
   if (!provider) {
     return { provider: "mock", model: "mock" };
   }
 
   const model =
-    provider.key === defaultProvider &&
-    env.AI_MODEL &&
-    provider.models.includes(env.AI_MODEL)
+    provider.key === defaultProvider && env.AI_MODEL && provider.models.includes(env.AI_MODEL)
       ? env.AI_MODEL
       : provider.models[0];
 
@@ -516,7 +484,10 @@ function normalizeProvider(value: string): AiProviderKey {
 function parseModelList(value?: string) {
   if (!value) return undefined;
   const models = uniqueModels(
-    value.split(",").map((item) => item.trim()).filter(Boolean)
+    value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
   );
   return models.length ? models : undefined;
 }
@@ -525,10 +496,7 @@ function uniqueModels(models: string[]) {
   return [...new Set(models)];
 }
 
-function matchesSelection(
-  option: Pick<AiModelOption, "provider" | "model">,
-  selection: AiModelSelection
-) {
+function matchesSelection(option: Pick<AiModelOption, "provider" | "model">, selection: AiModelSelection) {
   return option.provider === selection.provider && option.model === selection.model;
 }
 

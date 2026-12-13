@@ -113,12 +113,7 @@ test("storage quota helper enforces account limits", () => {
 });
 
 test("local object storage writes and deletes files", async () => {
-  const storagePath = await putStoredFile(
-    Buffer.from("storage-test", "utf8"),
-    ".txt",
-    "attachments",
-    "text/plain"
-  );
+  const storagePath = await putStoredFile(Buffer.from("storage-test", "utf8"), ".txt", "attachments", "text/plain");
   try {
     assert.equal(storagePath.startsWith("s3://"), false);
     assert.equal(existsSync(storagePath), true);
@@ -140,9 +135,7 @@ test("model catalog exposes at least one usable model", async () => {
   assert.ok(body.defaultSelection.model);
   assert.ok(
     body.models.some(
-      (item) =>
-        item.provider === body.defaultSelection.provider &&
-        item.model === body.defaultSelection.model
+      (item) => item.provider === body.defaultSelection.provider && item.model === body.defaultSelection.model
     )
   );
 });
@@ -168,11 +161,7 @@ test("conversation CRUD and invalid model validation", async () => {
       headers
     });
     assert.equal(list.statusCode, 200);
-    assert.ok(
-      (list.json().conversations as Array<{ id: string }>).some(
-        (item) => item.id === conversationId
-      )
-    );
+    assert.ok((list.json().conversations as Array<{ id: string }>).some((item) => item.id === conversationId));
 
     await prisma.message.create({
       data: {
@@ -187,11 +176,7 @@ test("conversation CRUD and invalid model validation", async () => {
       headers
     });
     assert.equal(messageSearch.statusCode, 200);
-    assert.ok(
-      (messageSearch.json().conversations as Array<{ id: string }>).some(
-        (item) => item.id === conversationId
-      )
-    );
+    assert.ok((messageSearch.json().conversations as Array<{ id: string }>).some((item) => item.id === conversationId));
 
     const invalidModel = await app.inject({
       method: "PATCH",
@@ -348,7 +333,10 @@ test("bulk conversation updates and deletion are user scoped", async () => {
       headers
     });
     assert.deepEqual(
-      favorites.json().conversations.map((item: { title: string }) => item.title).sort(),
+      favorites
+        .json()
+        .conversations.map((item: { title: string }) => item.title)
+        .sort(),
       ["批量 A", "批量 B"]
     );
 
@@ -364,7 +352,10 @@ test("bulk conversation updates and deletion are user scoped", async () => {
       url: `/api/conversations?groupId=${group.id}`,
       headers
     });
-    assert.deepEqual(grouped.json().conversations.map((item: { title: string }) => item.title), ["批量 A"]);
+    assert.deepEqual(
+      grouped.json().conversations.map((item: { title: string }) => item.title),
+      ["批量 A"]
+    );
 
     const archived = await app.inject({
       method: "PATCH",
@@ -378,7 +369,10 @@ test("bulk conversation updates and deletion are user scoped", async () => {
       url: "/api/conversations?filter=archived",
       headers
     });
-    assert.deepEqual(archivedList.json().conversations.map((item: { title: string }) => item.title), ["批量 A"]);
+    assert.deepEqual(
+      archivedList.json().conversations.map((item: { title: string }) => item.title),
+      ["批量 A"]
+    );
 
     const removed = await app.inject({
       method: "DELETE",
@@ -579,10 +573,11 @@ test("conversation search paginates and respects filters", async () => {
     assert.equal(first.json().total, 2);
     assert.equal(first.json().hasMore, true);
     assert.equal(first.json().nextOffset, 1);
-    assert.deepEqual(first.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 B"]);
-    assert.ok(
-      (first.json().conversations[0].searchSnippet as string).includes("paginate-needle")
+    assert.deepEqual(
+      first.json().conversations.map((item: { title: string }) => item.title),
+      ["搜索会话 B"]
     );
+    assert.ok((first.json().conversations[0].searchSnippet as string).includes("paginate-needle"));
 
     const second = await app.inject({
       method: "GET",
@@ -592,7 +587,10 @@ test("conversation search paginates and respects filters", async () => {
     assert.equal(second.statusCode, 200);
     assert.equal(second.json().hasMore, false);
     assert.equal(second.json().nextOffset, null);
-    assert.deepEqual(second.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 A"]);
+    assert.deepEqual(
+      second.json().conversations.map((item: { title: string }) => item.title),
+      ["搜索会话 A"]
+    );
 
     const archived = await app.inject({
       method: "GET",
@@ -601,7 +599,10 @@ test("conversation search paginates and respects filters", async () => {
     });
     assert.equal(archived.statusCode, 200);
     assert.equal(archived.json().total, 1);
-    assert.deepEqual(archived.json().conversations.map((item: { title: string }) => item.title), ["搜索会话 C"]);
+    assert.deepEqual(
+      archived.json().conversations.map((item: { title: string }) => item.title),
+      ["搜索会话 C"]
+    );
   } finally {
     await prisma.conversation.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
@@ -620,15 +621,17 @@ test("message pagination returns the latest page and older cursors", async () =>
     });
     const messages: Array<{ id: string }> = [];
     for (let index = 0; index < 5; index += 1) {
-      messages.push(await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          role: index % 2 === 0 ? "USER" : "ASSISTANT",
-          content: `分页消息 ${index}`,
-          parentMessageId: index === 0 ? null : messages[index - 1]!.id,
-          createdAt: new Date(base + index * 1_000)
-        }
-      }));
+      messages.push(
+        await prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            role: index % 2 === 0 ? "USER" : "ASSISTANT",
+            content: `分页消息 ${index}`,
+            parentMessageId: index === 0 ? null : messages[index - 1]!.id,
+            createdAt: new Date(base + index * 1_000)
+          }
+        })
+      );
     }
 
     const first = await app.inject({
@@ -637,10 +640,10 @@ test("message pagination returns the latest page and older cursors", async () =>
       headers
     });
     assert.equal(first.statusCode, 200);
-    assert.deepEqual(first.json().messages.map((message: { content: string }) => message.content), [
-      "分页消息 3",
-      "分页消息 4"
-    ]);
+    assert.deepEqual(
+      first.json().messages.map((message: { content: string }) => message.content),
+      ["分页消息 3", "分页消息 4"]
+    );
     assert.equal(first.json().hasMore, true);
     const cursor = first.json().nextCursor as string;
     assert.equal(cursor, messages[3]!.id);
@@ -651,10 +654,10 @@ test("message pagination returns the latest page and older cursors", async () =>
       headers
     });
     assert.equal(second.statusCode, 200);
-    assert.deepEqual(second.json().messages.map((message: { content: string }) => message.content), [
-      "分页消息 1",
-      "分页消息 2"
-    ]);
+    assert.deepEqual(
+      second.json().messages.map((message: { content: string }) => message.content),
+      ["分页消息 1", "分页消息 2"]
+    );
     assert.equal(second.json().hasMore, true);
 
     const third = await app.inject({
@@ -663,9 +666,10 @@ test("message pagination returns the latest page and older cursors", async () =>
       headers
     });
     assert.equal(third.statusCode, 200);
-    assert.deepEqual(third.json().messages.map((message: { content: string }) => message.content), [
-      "分页消息 0"
-    ]);
+    assert.deepEqual(
+      third.json().messages.map((message: { content: string }) => message.content),
+      ["分页消息 0"]
+    );
     assert.equal(third.json().hasMore, false);
   } finally {
     await prisma.conversation.deleteMany({ where: { userId } });
@@ -1339,11 +1343,7 @@ test("guest knowledge base merges into the account on register", async () => {
       headers: { cookie: `cai_session=${session}` }
     });
     assert.equal(list.statusCode, 200);
-    assert.ok(
-      (list.json().knowledgeBases as Array<{ id: string }>).some(
-        (item) => item.id === knowledgeBaseId
-      )
-    );
+    assert.ok((list.json().knowledgeBases as Array<{ id: string }>).some((item) => item.id === knowledgeBaseId));
 
     const detail = await app.inject({
       method: "GET",
@@ -1398,12 +1398,7 @@ test("usage summary aggregates this week's tokens and models", async () => {
     assert.ok(body.week.totalTokens >= 30);
     assert.ok(body.allTime.messages >= 1);
     assert.ok(
-      body.byModel.some(
-        (item) =>
-          item.provider === "test" &&
-          item.model === "test-model" &&
-          item.totalTokens >= 30
-      )
+      body.byModel.some((item) => item.provider === "test" && item.model === "test-model" && item.totalTokens >= 30)
     );
     assert.equal(body.byDay.length, 7);
     assert.ok(body.quota.weeklyTokenLimit >= 0);
@@ -1428,9 +1423,7 @@ test("orphan conversations are not adopted by new guests", async () => {
     });
     assert.equal(response.statusCode, 200);
     assert.equal(
-      (response.json().conversations as Array<{ id: string }>).some(
-        (item) => item.id === orphan.id
-      ),
+      (response.json().conversations as Array<{ id: string }>).some((item) => item.id === orphan.id),
       false
     );
   } finally {
@@ -1459,8 +1452,7 @@ test("knowledge base text ingestion and retrieval", async () => {
       headers,
       payload: {
         name: "秦朝资料",
-        content:
-          "秦始皇统一六国，建立了中国历史上第一个中央集权的封建王朝。秦朝推行郡县制，统一文字、货币和度量衡。"
+        content: "秦始皇统一六国，建立了中国历史上第一个中央集权的封建王朝。秦朝推行郡县制，统一文字、货币和度量衡。"
       }
     });
     assert.equal(document.statusCode, 201);
@@ -1517,18 +1509,15 @@ test("knowledge base text ingestion and retrieval", async () => {
 
 test("mock response includes reasoning, content and usage", async () => {
   const chunks = [];
-  for await (const chunk of streamAiResponse(
-    [{ role: "user", content: "你好" }],
-    {
-      provider: "mock",
-      providerLabel: "本地模拟",
-      model: "mock",
-      label: "本地模拟",
-      baseUrl: "",
-      apiKey: "",
-      kind: "mock"
-    }
-  )) {
+  for await (const chunk of streamAiResponse([{ role: "user", content: "你好" }], {
+    provider: "mock",
+    providerLabel: "本地模拟",
+    model: "mock",
+    label: "本地模拟",
+    baseUrl: "",
+    apiKey: "",
+    kind: "mock"
+  })) {
     chunks.push(chunk);
   }
 
@@ -1562,7 +1551,8 @@ test("web helpers reject private hosts and extract readable content", async () =
   assert.equal(urls.length, 2);
   assert.ok(urls.includes("https://example.com/a?b=1"));
 
-  const html = "<html><head><title>测试 &amp; 标题</title><style>.x{}</style></head><body><h1>你好</h1><script>alert(1)</script><p>世界 &lt;3</p></body></html>";
+  const html =
+    "<html><head><title>测试 &amp; 标题</title><style>.x{}</style></head><body><h1>你好</h1><script>alert(1)</script><p>世界 &lt;3</p></body></html>";
   assert.equal(extractTitle(html), "测试 & 标题");
   const text = extractReadableText(html);
   assert.ok(text.includes("你好"));
@@ -1645,10 +1635,7 @@ test("upload signature validation rejects fake and invalid files", () => {
   assert.equal(validateFileSignature(Buffer.from("%PDF-1.7\n"), ".pdf"), null);
   assert.ok(validateFileSignature(Buffer.from("not a pdf"), ".pdf"));
 
-  assert.equal(
-    validateFileSignature(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]), ".docx"),
-    null
-  );
+  assert.equal(validateFileSignature(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]), ".docx"), null);
   assert.ok(validateFileSignature(Buffer.from("plain text"), ".xlsx"));
 
   assert.equal(validateFileSignature(Buffer.from("hello world"), ".txt"), null);
@@ -1657,10 +1644,7 @@ test("upload signature validation rejects fake and invalid files", () => {
   assert.equal(validateFileSignature(Buffer.from('{"ok":true}'), ".json"), null);
   assert.ok(validateFileSignature(Buffer.from("{broken}"), ".json"));
 
-  assert.equal(
-    validateFileSignature(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ".png"),
-    null
-  );
+  assert.equal(validateFileSignature(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ".png"), null);
   assert.ok(validateFileSignature(Buffer.from("not a png"), ".png"));
   assert.equal(validateFileSignature(Buffer.from([0xff, 0xd8, 0xff, 0xe0]), ".jpg"), null);
   assert.ok(validateFileSignature(Buffer.from([0xff, 0xd8, 0x00]), ".jpeg"));

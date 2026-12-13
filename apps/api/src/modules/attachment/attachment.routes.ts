@@ -24,7 +24,9 @@ export async function attachmentRoutes(app: FastifyInstance) {
 
     const extension = path.extname(part.filename).toLowerCase();
     if (!attachmentExtensions.has(extension)) {
-      return reply.code(415).send({ error: "支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。" });
+      return reply
+        .code(415)
+        .send({ error: "支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。" });
     }
 
     const buffer = await part.toBuffer().catch(() => null);
@@ -37,7 +39,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
     await assertStorageQuota(user.id, buffer.length);
 
     const isImage = isImageExtension(extension);
-    const mimeType = isImage ? imageMimeType(extension) : (part.mimetype || "application/octet-stream");
+    const mimeType = isImage ? imageMimeType(extension) : part.mimetype || "application/octet-stream";
     const storagePath = await putStoredFile(buffer, extension, "attachments", mimeType);
 
     try {
@@ -87,7 +89,9 @@ export async function attachmentRoutes(app: FastifyInstance) {
     const user = await resolveUser(request);
     const params = attachmentParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "附件参数无效。" });
-    const attachment = await prisma.attachment.findFirst({ where: { id: params.data.id, userId: user.id, messageId: null } });
+    const attachment = await prisma.attachment.findFirst({
+      where: { id: params.data.id, userId: user.id, messageId: null }
+    });
     if (!attachment) return reply.code(404).send({ error: "附件不存在或已经关联消息。" });
     await prisma.attachment.delete({ where: { id: attachment.id } });
     await deleteStoredFile(attachment.storagePath);
@@ -95,7 +99,14 @@ export async function attachmentRoutes(app: FastifyInstance) {
   });
 }
 
-function mapAttachment(attachment: { id: string; name: string; mimeType: string; size: number; status: string; createdAt: Date }) {
+function mapAttachment(attachment: {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  status: string;
+  createdAt: Date;
+}) {
   return {
     id: attachment.id,
     name: attachment.name,
