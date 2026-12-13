@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+uploads
+playwright-report
+test-results
+blob-report
+package-lock.json
+*.scss
+*.css
+deploy
+docs
+tools

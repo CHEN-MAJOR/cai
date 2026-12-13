@@ -23,16 +23,29 @@
     "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-db.ps1",
     "deploy:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1",
     "rollback:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/rollback.ps1",
-    "cert:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/generate-dev-cert.ps1"
+    "cert:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/generate-dev-cert.ps1",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck -w @cai/shared && npm run typecheck -w @cai/api && npm run typecheck -w @cai/web"
   },
   "engines": {
     "node": ">=20.19.0",
     "npm": ">=10"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "concurrently": "^9.2.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
-  }
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.75.0",
+    "vue-eslint-parser": "^10.5.1"
+  },
+  "packageManager": "npm@10.9.9"
 }

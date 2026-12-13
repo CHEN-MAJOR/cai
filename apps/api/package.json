@@ -12,7 +12,8 @@
     "test": "cross-env NODE_ENV=test AUTH_DEV_EXPOSE_TOKENS=true GITHUB_CLIENT_ID=test-client GITHUB_CLIENT_SECRET=test-secret GOOGLE_CLIENT_ID=test-google-client GOOGLE_CLIENT_SECRET=test-google-secret tsx --test test/api.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1183.0",
