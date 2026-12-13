@@ -1656,4 +1656,16 @@ test("upload signature validation rejects fake and invalid files", () => {
 
   assert.equal(validateFileSignature(Buffer.from('{"ok":true}'), ".json"), null);
   assert.ok(validateFileSignature(Buffer.from("{broken}"), ".json"));
+
+  assert.equal(
+    validateFileSignature(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ".png"),
+    null
+  );
+  assert.ok(validateFileSignature(Buffer.from("not a png"), ".png"));
+  assert.equal(validateFileSignature(Buffer.from([0xff, 0xd8, 0xff, 0xe0]), ".jpg"), null);
+  assert.ok(validateFileSignature(Buffer.from([0xff, 0xd8, 0x00]), ".jpeg"));
+  assert.equal(validateFileSignature(Buffer.from("GIF89a"), ".gif"), null);
+  assert.ok(validateFileSignature(Buffer.from("GIF00a"), ".gif"));
+  assert.equal(validateFileSignature(Buffer.from("RIFF0000WEBP"), ".webp"), null);
+  assert.ok(validateFileSignature(Buffer.from("RIFF0000PNG "), ".webp"));
 });

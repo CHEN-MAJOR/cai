@@ -9,6 +9,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useChatStore } from "../stores/chat";
 import type { CloudPromptLibraryItem, PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
+import AttachmentPreview from "../components/AttachmentPreview.vue";
 import CommandPalette from "../components/CommandPalette.vue";
 import KnowledgeLibrary from "../components/KnowledgeLibrary.vue";
 import ShareDialog from "../components/ShareDialog.vue";
@@ -774,7 +775,8 @@ function handleDocumentPointerDown(event: PointerEvent) {
 }
 
 async function submitMessage(options: { regenerateFromMessageId?: string } = {}) {
-  const content = draft.value.trim();
+  const hasImageAttachment = attachments.value.some(isImageAttachment);
+  const content = draft.value.trim() || (hasImageAttachment ? "请分析这张图片。" : "");
   if (!content || chatStore.isStreaming || isUploading.value) return;
   shouldAutoScroll.value = true;
   draft.value = "";
@@ -809,19 +811,36 @@ function usePrompt(value: string) {
   resizeComposer();
   void nextTick(() => composerInput.value?.focus());
 }
-async function attachFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+const documentExtensions = [".txt", ".md", ".csv", ".json", ".log", ".pdf", ".docx", ".xlsx"];
+const imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+
+function isImageAttachment(file: AttachmentSummary) {
+  return file.mimeType.startsWith("image/");
+}
+
+function normalizePastedImage(file: File) {
+  if (/\.[a-z0-9]{2,5}$/i.test(file.name)) return file;
+  const subtype = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+  return new File([file], `pasted-image.${subtype}`, { type: file.type || "image/png" });
+}
+
+async function uploadSelectedFile(file: File) {
+  const name = file.name.toLowerCase();
+  const isImage = file.type.startsWith("image/") || imageExtensions.some((extension) => name.endsWith(extension));
   if (file.size > 10 * 1024 * 1024) {
     window.alert("单个文件最大支持 10 MB。" );
-    input.value = "";
     return;
   }
-  const allowed = [".txt", ".md", ".csv", ".json", ".log", ".pdf", ".docx", ".xlsx"];
-  if (!allowed.some((extension) => file.name.toLowerCase().endsWith(extension))) {
-    window.alert("支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON 和 LOG 文件。" );
-    input.value = "";
+  if (isImage && file.size > 8 * 1024 * 1024) {
+    window.alert("单张图片最大支持 8 MB。" );
+    return;
+  }
+  if (isImage && attachments.value.filter(isImageAttachment).length >= 4) {
+    window.alert("一次最多附带 4 张图片。" );
+    return;
+  }
+  if (!isImage && !documentExtensions.some((extension) => name.endsWith(extension))) {
+    window.alert("支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。" );
     return;
   }
   isUploading.value = true;
@@ -830,7 +849,33 @@ async function attachFile(event: Event) {
     attachments.value.push(await uploadAttachment(file, (value) => uploadProgress.value = value));
   } catch (error) {
     window.alert(error instanceof Error ? error.message : "文件上传失败。" );
-  } finally { isUploading.value = false; input.value = ""; }
+  } finally { isUploading.value = false; }
+}
+
+async function attachFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    await uploadSelectedFile(file);
+  } finally {
+    input.value = "";
+  }
+}
+
+function handlePaste(event: ClipboardEvent) {
+  if (chatStore.isStreaming) return;
+  const images = Array.from(event.clipboardData?.items ?? [])
+    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
+  if (!images.length) return;
+  event.preventDefault();
+  void (async () => {
+    for (const image of images) {
+      await uploadSelectedFile(normalizePastedImage(image));
+    }
+  })();
 }
 async function removeAttachment(file: AttachmentSummary) {
   await deleteAttachment(file.id);
@@ -1305,7 +1350,7 @@ async function confirmDelete() {
           <div class="message-content">
             <div class="message-label">{{ message.role === 'user' ? '你' : 'CAI' }}</div>
             <div class="message-bubble" :class="{ 'is-streaming': isActiveStreamingMessage(message) }">
-              <div v-if="message.attachments.length" class="message-attachments"><span v-for="file in message.attachments" :key="file.id"><Paperclip :size="12" />{{ file.name }}</span></div>
+              <div v-if="message.attachments.length" class="message-attachments"><span v-for="file in message.attachments" :key="file.id" :class="{ 'is-image': isImageAttachment(file) }"><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip v-else :size="12" />{{ file.name }}</span></div>
               <details v-if="message.role !== 'user' && message.reasoningContent" class="reasoning-block" :open="isReasoningOpen(message)">
                 <summary><LoaderCircle v-if="chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content" class="spin" :size="13" /><Sparkles v-else :size="13" /><span>{{ chatStore.isStreaming && isActiveStreamingMessage(message) && !message.content ? "正在推理…" : "思考过程" }}</span><ChevronDown class="reasoning-chevron" :size="13" /></summary>
                 <div class="reasoning-text">{{ message.reasoningContent }}</div>
@@ -1342,10 +1387,10 @@ async function confirmDelete() {
         <Transition name="notice"><div v-if="authNotice" class="auth-notice" :class="{ error: authNoticeError }" role="status"><CircleAlert v-if="authNoticeError" :size="17" /><Check v-else :size="17" /><span>{{ authNotice }}</span><button type="button" aria-label="关闭提示" @click="authNotice = ''"><X :size="16" /></button></div></Transition>
         <Transition name="notice"><div v-if="chatStore.errorMessage" class="error-notice" role="alert"><CircleAlert :size="17" /><span>{{ chatStore.errorMessage }}</span><div class="error-actions"><button type="button" @click="chatStore.loadConversations"><RefreshCw :size="15" /><span>重试</span></button><button type="button" aria-label="关闭提示" @click="chatStore.clearError"><X :size="16" /></button></div></div></Transition>
         <Transition name="composer-detail"><div v-if="editingMessageId" class="editing-notice"><span>正在编辑历史消息，发送后将创建新分支</span><button type="button" @click="editingMessageId = null"><X :size="13" />取消</button></div></Transition>
-        <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id"><Paperclip :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
-        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" title="选择知识库" aria-label="选择知识库" @click="isKnowledgeOpen = true"><BookOpen :size="14" /><span class="composer-tool-label">{{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</span></button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" :aria-label="chatStore.webSearchEnabled ? '关闭联网搜索' : '开启联网搜索'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /><span class="composer-tool-label">{{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</span></button><button type="button" class="agent-tool" :class="{ active: chatStore.agentEnabled }" title="Agent 模式：让模型自主调用知识库、联网和网页工具" :aria-label="chatStore.agentEnabled ? '关闭工具模式' : '开启工具模式'" @click="chatStore.toggleAgent()"><Wrench :size="14" /><span class="composer-tool-label">{{ chatStore.agentEnabled ? "工具已开" : "工具" }}</span></button><button type="button" title="提示词库" aria-label="提示词库" @click="openWorkspace('prompts')"><Library :size="14" /><span class="composer-tool-label">提示词库</span></button><button type="button" :disabled="isUploading" title="添加文件" aria-label="添加文件" @click="fileInput?.click()"><Paperclip :size="14" /><span class="composer-tool-label">添加文件</span></button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
+        <div v-if="attachments.length || isUploading" class="attachment-tray"><TransitionGroup name="attachment-chip"><span v-for="file in attachments" :key="file.id" :class="{ 'is-image': isImageAttachment(file) }"><AttachmentPreview v-if="isImageAttachment(file)" :attachment="file" /><Paperclip v-else :size="13" /><b>{{ file.name }}</b><small>{{ Math.ceil(file.size / 1024) }} KB</small><button type="button" title="移除附件" @click="removeAttachment(file)"><X :size="13" /></button></span><span v-if="isUploading" key="uploading" class="uploading-file"><LoaderCircle class="spin" :size="13" />正在上传并解析 {{ uploadProgress }}%</span></TransitionGroup></div>
+        <div class="composer-tools"><span class="tool-buttons"><button type="button" class="knowledge-tool" :class="{ active: chatStore.selectedKnowledgeBaseId }" title="选择知识库" aria-label="选择知识库" @click="isKnowledgeOpen = true"><BookOpen :size="14" /><span class="composer-tool-label">{{ chatStore.selectedKnowledgeBase?.name || "知识库" }}</span></button><button type="button" class="web-search-tool" :class="{ active: chatStore.webSearchEnabled }" :title="chatStore.webSearchAvailable ? '联网搜索已配置' : '未配置搜索服务，可在消息中粘贴网址'" :aria-label="chatStore.webSearchEnabled ? '关闭联网搜索' : '开启联网搜索'" @click="chatStore.toggleWebSearch()"><Globe :size="14" /><span class="composer-tool-label">{{ chatStore.webSearchEnabled ? "联网已开" : "联网" }}</span></button><button type="button" class="agent-tool" :class="{ active: chatStore.agentEnabled }" title="Agent 模式：让模型自主调用知识库、联网和网页工具" :aria-label="chatStore.agentEnabled ? '关闭工具模式' : '开启工具模式'" @click="chatStore.toggleAgent()"><Wrench :size="14" /><span class="composer-tool-label">{{ chatStore.agentEnabled ? "工具已开" : "工具" }}</span></button><button type="button" title="提示词库" aria-label="提示词库" @click="openWorkspace('prompts')"><Library :size="14" /><span class="composer-tool-label">提示词库</span></button><button type="button" :disabled="isUploading" title="添加文件" aria-label="添加文件" @click="fileInput?.click()"><Paperclip :size="14" /><span class="composer-tool-label">添加文件</span></button><input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp,.gif" @change="attachFile" /></span><span v-if="draft">草稿已自动保存</span></div>
         <form class="composer" @submit.prevent="submitMessage()">
-          <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" />
+          <textarea ref="composerInput" v-model="draft" :disabled="chatStore.isStreaming" maxlength="6000" aria-label="消息内容" placeholder="输入消息，Enter 发送，Shift + Enter 换行" rows="1" @input="resizeComposer" @keydown.enter="handleEnter" @paste="handlePaste" />
           <span v-if="draftCount > 5000" class="draft-count">{{ draftCount }}/6000</span>
           <Transition name="composer-action" mode="out-in"><button v-if="chatStore.isStreaming" key="stop" class="stop-button" title="停止生成" type="button" @click="chatStore.stopStreaming"><Square :size="15" /></button><button v-else key="send" class="send-button" :disabled="!draft.trim() || isUploading" title="发送消息" type="submit"><Send :size="18" /></button></Transition>
         </form>

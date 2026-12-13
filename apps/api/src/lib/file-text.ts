@@ -4,12 +4,57 @@ import pdf from "pdf-parse/lib/pdf-parse.js";
 import readXlsxFile, { readSheetNames } from "read-excel-file/node";
 
 export const textExtensions = new Set([".txt", ".md", ".csv", ".json", ".log"]);
+export const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 export const supportedExtensions = new Set([...textExtensions, ".pdf", ".docx", ".xlsx"]);
+export const attachmentExtensions = new Set([...supportedExtensions, ...imageExtensions]);
 
 const pdfSignature = Buffer.from("%PDF-", "ascii");
 const zipSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
+
+export function isImageExtension(extension: string) {
+  return imageExtensions.has(extension);
+}
+
+export function imageMimeType(extension: string) {
+  switch (extension) {
+    case ".png": return "image/png";
+    case ".jpg":
+    case ".jpeg": return "image/jpeg";
+    case ".webp": return "image/webp";
+    case ".gif": return "image/gif";
+    default: return "application/octet-stream";
+  }
+}
 
 export function validateFileSignature(buffer: Buffer, extension: string) {
+  if (extension === ".png") {
+    return buffer.subarray(0, 8).equals(pngSignature)
+      ? null
+      : "文件内容与 PNG 图片格式不匹配。";
+  }
+
+  if (extension === ".jpg" || extension === ".jpeg") {
+    return buffer.subarray(0, 3).equals(jpegSignature)
+      ? null
+      : "文件内容与 JPEG 图片格式不匹配。";
+  }
+
+  if (extension === ".gif") {
+    const header = buffer.subarray(0, 6).toString("ascii");
+    return header === "GIF87a" || header === "GIF89a"
+      ? null
+      : "文件内容与 GIF 图片格式不匹配。";
+  }
+
+  if (extension === ".webp") {
+    const isWebp = buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP";
+    return isWebp ? null : "文件内容与 WebP 图片格式不匹配。";
+  }
+
   if (extension === ".pdf") {
     return buffer.subarray(0, 5).equals(pdfSignature)
       ? null
@@ -47,6 +92,7 @@ export function validateFileSignature(buffer: Buffer, extension: string) {
 }
 
 export async function extractText(buffer: Buffer, extension: string) {
+  if (isImageExtension(extension)) return "";
   if (textExtensions.has(extension)) return buffer.toString("utf8");
   if (extension === ".pdf") return (await pdf(buffer)).text;
   if (extension === ".docx") return (await mammoth.extractRawText({ buffer })).value;

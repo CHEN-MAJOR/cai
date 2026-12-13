@@ -2,13 +2,15 @@ import type { FastifyInstance } from "fastify";
 import path from "node:path";
 import { z } from "zod";
 import {
+  attachmentExtensions,
   extractText,
+  imageMimeType,
+  isImageExtension,
   sanitizeFilename,
-  supportedExtensions,
   validateFileSignature
 } from "../../lib/file-text.js";
 import { resolveUser } from "../../lib/identity.js";
-import { deleteStoredFile, putStoredFile } from "../../lib/object-storage.js";
+import { deleteStoredFile, getStoredFile, putStoredFile } from "../../lib/object-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import { assertStorageQuota } from "../../lib/storage.js";
 
@@ -21,8 +23,8 @@ export async function attachmentRoutes(app: FastifyInstance) {
     if (!part) return reply.code(400).send({ error: "请选择需要上传的文件。" });
 
     const extension = path.extname(part.filename).toLowerCase();
-    if (!supportedExtensions.has(extension)) {
-      return reply.code(415).send({ error: "支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON 和 LOG 文件。" });
+    if (!attachmentExtensions.has(extension)) {
+      return reply.code(415).send({ error: "支持 PDF、DOCX、XLSX、TXT、Markdown、CSV、JSON、LOG 和 PNG/JPEG/WebP/GIF 图片。" });
     }
 
     const buffer = await part.toBuffer().catch(() => null);
@@ -34,18 +36,20 @@ export async function attachmentRoutes(app: FastifyInstance) {
 
     await assertStorageQuota(user.id, buffer.length);
 
-    const storagePath = await putStoredFile(buffer, extension, "attachments", part.mimetype);
+    const isImage = isImageExtension(extension);
+    const mimeType = isImage ? imageMimeType(extension) : (part.mimetype || "application/octet-stream");
+    const storagePath = await putStoredFile(buffer, extension, "attachments", mimeType);
 
     try {
-      const extractedText = await extractText(buffer, extension);
+      const extractedText = isImage ? "" : await extractText(buffer, extension);
       const attachment = await prisma.attachment.create({
         data: {
           userId: user.id,
           name: sanitizeFilename(part.filename),
-          mimeType: part.mimetype || "application/octet-stream",
+          mimeType,
           size: buffer.length,
           storagePath,
-          extractedText: extractedText.slice(0, 500_000),
+          extractedText: isImage ? null : extractedText.slice(0, 500_000),
           status: "READY"
         }
       });
@@ -55,6 +59,28 @@ export async function attachmentRoutes(app: FastifyInstance) {
       request.log.warn(error);
       return reply.code(422).send({ error: "无法解析该文件，请确认文件没有损坏或加密。" });
     }
+  });
+
+  app.get("/attachments/:id/content", async (request, reply) => {
+    const user = await resolveUser(request);
+    const params = attachmentParams.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "附件参数无效。" });
+    const attachment = await prisma.attachment.findFirst({
+      where: { id: params.data.id, userId: user.id },
+      select: { id: true, name: true, mimeType: true, storagePath: true }
+    });
+    if (!attachment) return reply.code(404).send({ error: "附件不存在。" });
+    if (!attachment.mimeType.startsWith("image/")) {
+      return reply.code(415).send({ error: "该附件不是图片。" });
+    }
+
+    const buffer = await getStoredFile(attachment.storagePath).catch(() => null);
+    if (!buffer) return reply.code(404).send({ error: "附件文件不存在。" });
+
+    reply.header("Content-Type", attachment.mimeType);
+    reply.header("Cache-Control", "private, max-age=3600");
+    reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.name)}`);
+    return reply.send(buffer);
   });
 
   app.delete("/attachments/:id", async (request, reply) => {

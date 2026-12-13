@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { allowedOrigins, env } from "../../config/env.js";
 import { resolveUser } from "../../lib/identity.js";
+import { getStoredFile } from "../../lib/object-storage.js";
 import { recordAiUsage } from "../../lib/metrics.js";
 import { captureException } from "../../lib/monitoring.js";
 import { prisma } from "../../lib/prisma.js";
@@ -59,6 +60,8 @@ const shareCreateSchema = z.object({
 const shareTokenParams = z.object({
   token: z.string().min(20).max(200)
 });
+const MAX_CONTEXT_IMAGES = 4;
+const MAX_CONTEXT_IMAGE_BYTES = 8 * 1024 * 1024;
 const chatStreamRequestSchema = z.object({
   conversationId: z.string().min(1).max(191).optional(),
   message: z.string().trim().min(1).max(50_000),
@@ -807,7 +810,7 @@ async function buildContext(
       ].join("\n\n")
     : "";
 
-  return [
+  const context: AiChatMessage[] = [
     {
       role: "system",
       content: [
@@ -817,14 +820,77 @@ async function buildContext(
       ]
         .filter(Boolean)
         .join("\n\n")
-    },
-    ...selected.slice(-24).map((message) => ({
-      role: mapRole(message.role),
-      content: message.role === "USER" && message.attachments.length
-        ? `${message.content}\n\n${message.attachments.map((file) => `[附件：${file.name}]\n${file.extractedText ?? ""}`).join("\n\n")}`
-        : message.content
-    }))
+    }
   ];
+  const allowedImageIds = new Set<string>();
+  for (const message of [...selected].reverse()) {
+    for (const file of message.attachments) {
+      if (allowedImageIds.size >= MAX_CONTEXT_IMAGES) break;
+      if (file.mimeType.startsWith("image/")) allowedImageIds.add(file.id);
+    }
+    if (allowedImageIds.size >= MAX_CONTEXT_IMAGES) break;
+  }
+
+  for (const message of selected.slice(-24)) {
+    context.push({
+      role: mapRole(message.role),
+      content: await buildMessageContent(message, allowedImageIds)
+    });
+  }
+
+  return context;
+}
+
+async function buildMessageContent(
+  message: MessageWithAttachments,
+  allowedImageIds: Set<string>
+): Promise<AiChatMessage["content"]> {
+  if (message.role !== "USER" || !message.attachments.length) {
+    return message.content;
+  }
+
+  const documents = message.attachments.filter((file) => !file.mimeType.startsWith("image/"));
+  const images = message.attachments.filter((file) => file.mimeType.startsWith("image/"));
+  const textSections = [message.content];
+
+  if (documents.length) {
+    textSections.push(
+      documents
+        .map((file) => `[附件：${file.name}]\n${file.extractedText ?? ""}`)
+        .join("\n\n")
+    );
+  }
+
+  const text = textSections.filter(Boolean).join("\n\n");
+  if (!images.length) return text;
+
+  const parts: Array<
+    | { type: "text"; text: string }
+    | { type: "image_url"; image_url: { url: string } }
+  > = [];
+  if (text) parts.push({ type: "text", text });
+
+  for (const image of images) {
+    if (!allowedImageIds.has(image.id)) continue;
+    if (image.size > MAX_CONTEXT_IMAGE_BYTES) continue;
+
+    try {
+      const buffer = await getStoredFile(image.storagePath);
+      if (buffer.length > MAX_CONTEXT_IMAGE_BYTES) continue;
+      parts.push({
+        type: "image_url",
+        image_url: {
+          url: `data:${image.mimeType};base64,${buffer.toString("base64")}`
+        }
+      });
+    } catch {
+      // 图片文件缺失时跳过，不影响文本对话。
+    }
+  }
+
+  return parts.length > 1 || (parts.length === 1 && parts[0].type === "image_url")
+    ? parts
+    : text;
 }
 
 async function ensureLegacyMessageChain(conversationId: string) {

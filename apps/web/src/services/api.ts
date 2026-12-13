@@ -326,6 +326,10 @@ export async function uploadAttachment(file: File, onProgress?: (percent: number
 export async function deleteAttachment(id: string) {
   await apiFetch(`/api/attachments/${id}`, { method: "DELETE" });
 }
+export async function fetchAttachmentBlob(id: string) {
+  const response = await apiFetch(`/api/attachments/${id}/content`);
+  return response.blob();
+}
 
 export async function fetchGroups() {
   const response = await apiFetch("/api/groups");

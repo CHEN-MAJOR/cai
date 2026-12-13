@@ -1,6 +1,6 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "../config/env.js";
 
@@ -55,6 +55,20 @@ export async function putStoredFile(
   const storagePath = path.join(directory, name);
   await writeFile(storagePath, buffer);
   return storagePath;
+}
+
+export async function getStoredFile(value: string): Promise<Buffer> {
+  if (value.startsWith("s3://")) {
+    const [bucket, ...keyParts] = value.slice("s3://".length).split("/");
+    const key = keyParts.join("/");
+    if (!bucket || !key) throw new Error("Invalid S3 storage path");
+    const response = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const bytes = await response.Body?.transformToByteArray();
+    if (!bytes) throw new Error("Stored file is empty");
+    return Buffer.from(bytes);
+  }
+
+  return readFile(value);
 }
 
 export async function deleteStoredFile(value: string | null | undefined) {

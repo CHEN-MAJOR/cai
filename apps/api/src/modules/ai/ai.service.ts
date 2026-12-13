@@ -23,9 +23,23 @@ export interface AiToolDefinition {
   };
 }
 
+export interface AiTextContentPart {
+  type: "text";
+  text: string;
+}
+
+export interface AiImageContentPart {
+  type: "image_url";
+  image_url: {
+    url: string;
+  };
+}
+
+export type AiMessageContent = string | Array<AiTextContentPart | AiImageContentPart> | null;
+
 export interface AiChatMessage {
   role: AiRole;
-  content: string | null;
+  content: AiMessageContent;
   tool_calls?: AiToolCall[];
   tool_call_id?: string;
 }
@@ -129,9 +143,9 @@ async function* streamMockResponse(
   messages: AiChatMessage[],
   signal?: AbortSignal
 ): AsyncGenerator<AiStreamChunk> {
-  const latestUserMessage =
-    [...messages].reverse().find((message) => message.role === "user")
-      ?.content ?? "";
+  const latestUserMessage = aiContentText(
+    [...messages].reverse().find((message) => message.role === "user")?.content
+  );
   const reasoning =
     "这是本地 mock 模型的思考过程：先理解用户问题，再整理一段清晰、直接的回答。";
   const text = `已收到你的问题：${latestUserMessage}\n\n这是本地 mock 模型返回的流式内容。`;
@@ -149,7 +163,7 @@ async function* streamMockResponse(
   }
 
   const promptChars = messages.reduce(
-    (total, message) => total + (message.content?.length ?? 0),
+    (total, message) => total + aiContentText(message.content).length,
     0
   );
   const promptTokens = Math.max(1, Math.ceil(promptChars / 4));
@@ -296,6 +310,15 @@ async function* streamOpenAiCompatibleResponse(
   } finally {
     reader.releaseLock();
   }
+}
+
+function aiContentText(content: AiMessageContent | undefined) {
+  if (typeof content === "string") return content;
+  if (!content) return "";
+  return content
+    .filter((part): part is AiTextContentPart => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
 }
 
 function buildAiHeaders(modelConfig: AiModelConfig, sessionId?: string) {
