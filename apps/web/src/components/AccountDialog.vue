@@ -754,8 +754,8 @@ function auditLabel(event: string) {
           </div>
 
           <div v-if="(providers.github || providers.google) && (mode === 'login' || mode === 'register')" class="account-oauth">
-            <button v-if="providers.github" type="button" @click="startGithubLogin"><OAuthProviderIcon provider="github" />使用 GitHub 登录</button>
-            <button v-if="providers.google" type="button" @click="startGoogleLogin"><OAuthProviderIcon provider="google" />使用 Google 登录</button>
+            <button v-if="providers.github" class="oauth-button oauth-button--github" type="button" @click="startGithubLogin"><OAuthProviderIcon provider="github" />使用 GitHub 登录</button>
+            <button v-if="providers.google" class="oauth-button oauth-button--google" type="button" @click="startGoogleLogin"><OAuthProviderIcon provider="google" />使用 Google 登录</button>
             <span>或使用邮箱</span>
           </div>
 
