@@ -264,6 +264,42 @@ export async function chatRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
+  app.get("/public/shares/:token/attachments/:attachmentId/content", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const params = z.object({
+      token: z.string().min(20).max(200),
+      attachmentId: z.string().min(1).max(191)
+    }).safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+
+    const share = await prisma.conversationShare.findFirst({
+      where: {
+        tokenHash: hashShareToken(params.data.token),
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+      },
+      select: { conversationId: true }
+    });
+    if (!share) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
+
+    const attachment = await prisma.attachment.findFirst({
+      where: {
+        id: params.data.attachmentId,
+        mimeType: { startsWith: "image/" },
+        message: { is: { conversationId: share.conversationId } }
+      },
+      select: { name: true, mimeType: true, storagePath: true }
+    });
+    if (!attachment) return reply.code(404).send({ error: "图片不存在。" });
+
+    const buffer = await getStoredFile(attachment.storagePath).catch(() => null);
+    if (!buffer) return reply.code(404).send({ error: "图片文件不存在。" });
+
+    reply.header("Content-Type", attachment.mimeType);
+    reply.header("Cache-Control", "no-store");
+    reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(attachment.name)}`);
+    return reply.send(buffer);
+  });
+
   app.get("/public/shares/:token", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
     const parsed = shareTokenParams.safeParse(request.params);
     if (!parsed.success) return reply.code(404).send({ error: "分享链接不存在或已失效。" });
@@ -292,7 +328,7 @@ export async function chatRoutes(app: FastifyInstance) {
                 content: true,
                 citations: true,
                 webCitations: true,
-                attachments: { select: { name: true, mimeType: true, size: true } }
+                attachments: { select: { id: true, name: true, mimeType: true, size: true } }
               }
             }
           }
@@ -309,7 +345,7 @@ export async function chatRoutes(app: FastifyInstance) {
         createdAt: message.createdAt.toISOString(),
         citations: Array.isArray(message.citations) ? message.citations as unknown as KnowledgeCitation[] : [],
         webCitations: Array.isArray(message.webCitations) ? message.webCitations as unknown as WebCitation[] : [],
-        attachments: message.attachments.map((file) => ({ name: file.name, mimeType: file.mimeType, size: file.size }))
+        attachments: message.attachments.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size }))
       }));
     return {
       share: {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type { AttachmentSummary } from "@cai/shared";
 import { onBeforeUnmount, ref, watch } from "vue";
-import { fetchAttachmentBlob } from "../services/api";
+import { fetchAttachmentBlob, fetchSharedAttachmentBlob } from "../services/api";
 
-const props = defineProps<{ attachment: AttachmentSummary }>();
+const props = defineProps<{
+  attachment: { id: string; name: string };
+  shareToken?: string;
+}>();
 
 const url = ref("");
 let objectUrl = "";
@@ -18,7 +20,9 @@ async function load() {
   revoke();
   url.value = "";
   try {
-    const blob = await fetchAttachmentBlob(props.attachment.id);
+    const blob = props.shareToken
+      ? await fetchSharedAttachmentBlob(props.shareToken, props.attachment.id)
+      : await fetchAttachmentBlob(props.attachment.id);
     objectUrl = URL.createObjectURL(blob);
     url.value = objectUrl;
   } catch {
@@ -26,7 +30,7 @@ async function load() {
   }
 }
 
-watch(() => props.attachment.id, load, { immediate: true });
+watch(() => [props.attachment.id, props.shareToken], load, { immediate: true });
 onBeforeUnmount(revoke);
 </script>
 

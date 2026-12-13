@@ -3,6 +3,7 @@ import { ArrowLeft, Bot, Link2, LoaderCircle, MessageSquareText, RefreshCw, User
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 const MarkdownContent = defineAsyncComponent(() => import("../components/MarkdownContent.vue"));
+import AttachmentPreview from "../components/AttachmentPreview.vue";
 import { fetchSharedConversation, type SharedConversationPayload } from "../services/api";
 import "./shared-conversation.scss";
 
@@ -112,7 +113,10 @@ onBeforeUnmount(() => {
               <p v-else>{{ message.content }}</p>
 
               <div v-if="message.attachments.length" class="shared-attachments">
-                <span v-for="file in message.attachments" :key="`${file.name}-${file.size}`">{{ file.name }}</span>
+                <span v-for="file in message.attachments" :key="file.id" :class="{ 'is-image': file.mimeType.startsWith('image/') }">
+                  <AttachmentPreview v-if="file.mimeType.startsWith('image/')" :attachment="file" :share-token="token" />
+                  {{ file.name }}
+                </span>
               </div>
 
               <details v-if="message.citations.length || message.webCitations.length" class="shared-citations">

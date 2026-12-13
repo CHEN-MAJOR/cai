@@ -292,7 +292,7 @@ export type SharedConversationPayload = {
     createdAt: string;
     citations: KnowledgeCitation[];
     webCitations: WebCitation[];
-    attachments: Array<{ name: string; mimeType: string; size: number }>;
+    attachments: Array<{ id: string; name: string; mimeType: string; size: number }>;
   }>;
 };
 export async function fetchConversationShareStatus(conversationId: string) {
@@ -313,6 +313,13 @@ export async function fetchSharedConversation(token: string) {
   const response = await fetch(`${API_BASE_URL}/api/public/shares/${encodeURIComponent(token)}`);
   await ensureOk(response);
   return (await response.json()) as SharedConversationPayload;
+}
+export async function fetchSharedAttachmentBlob(token: string, attachmentId: string) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/public/shares/${encodeURIComponent(token)}/attachments/${encodeURIComponent(attachmentId)}/content`
+  );
+  await ensureOk(response);
+  return response.blob();
 }
 
 export async function uploadAttachment(file: File, onProgress?: (percent: number) => void) {
