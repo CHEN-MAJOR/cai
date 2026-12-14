@@ -38,11 +38,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "cross-env": "^10.1.0",
-    "prisma": "^6.10.0",
-    "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }
