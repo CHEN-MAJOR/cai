@@ -50,6 +50,7 @@ import {
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useChatStore } from "../stores/chat";
 import { useComposerAttachments } from "../composables/useComposerAttachments";
+import { useConversationSearch } from "../composables/useConversationSearch";
 import type { CloudPromptLibraryItem, PromptLibraryDraft } from "../components/WorkspaceLibrary.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import AttachmentPreview from "../components/AttachmentPreview.vue";
@@ -84,7 +85,6 @@ import {
   updatePrompt,
   fetchCurrentUser,
   verifyEmail,
-  searchConversations,
   testAiConnection,
   type AuthUser
 } from "../services/api";
@@ -155,16 +155,22 @@ function readStoredBoolean(key: string, fallback: boolean): boolean {
 
 const chatStore = useChatStore();
 const draft = ref("");
-const searchQuery = ref("");
-const serverSearchResults = ref<ConversationSummary[] | null>(null);
-const serverSearchTotal = ref(0);
-const serverSearchHasMore = ref(false);
-const serverSearchNextOffset = ref<number | null>(null);
-const isSearchingConversations = ref(false);
-const isLoadingMoreSearch = ref(false);
-const SEARCH_PAGE_SIZE = 50;
-let searchTimer: ReturnType<typeof setTimeout> | undefined;
-let searchRequestId = 0;
+const {
+  searchQuery,
+  serverSearchResults,
+  serverSearchTotal,
+  serverSearchHasMore,
+  isSearchingConversations,
+  isLoadingMoreSearch,
+  isServerSearchActive,
+  refresh: refreshServerSearch,
+  loadMore: loadMoreSearchResults,
+  removeByIds: removeSearchResultsByIds,
+  clear: clearSearch
+} = useConversationSearch(() => ({
+  filter: chatStore.conversationFilter,
+  groupId: chatStore.conversationGroupId
+}));
 const messageList = ref<HTMLElement | null>(null);
 const composerInput = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -299,94 +305,12 @@ function snippetParts(text: string) {
   return parts;
 }
 
-const isServerSearchActive = computed(() => serverSearchResults.value !== null);
 const canLoadMoreVisible = computed(() =>
   isServerSearchActive.value ? serverSearchHasMore.value : chatStore.hasMoreConversations
 );
 const isLoadingMoreVisible = computed(() =>
   isServerSearchActive.value ? isLoadingMoreSearch.value : chatStore.isLoadingMoreConversations
 );
-
-async function runServerSearch(keyword: string, requestId: number) {
-  isSearchingConversations.value = true;
-  try {
-    const page = await searchConversations(keyword, {
-      offset: 0,
-      limit: SEARCH_PAGE_SIZE,
-      filter: chatStore.conversationFilter,
-      groupId: chatStore.conversationGroupId
-    });
-    if (requestId !== searchRequestId) return;
-    serverSearchResults.value = page.conversations;
-    serverSearchTotal.value = page.total;
-    serverSearchHasMore.value = page.hasMore;
-    serverSearchNextOffset.value = page.nextOffset;
-  } catch {
-    if (requestId !== searchRequestId) return;
-    serverSearchResults.value = null;
-    serverSearchTotal.value = 0;
-    serverSearchHasMore.value = false;
-    serverSearchNextOffset.value = null;
-  } finally {
-    if (requestId === searchRequestId) isSearchingConversations.value = false;
-  }
-}
-
-function refreshServerSearch() {
-  const keyword = searchQuery.value.trim();
-  if (keyword.length < 2) return;
-  if (searchTimer) clearTimeout(searchTimer);
-  const requestId = ++searchRequestId;
-  void runServerSearch(keyword, requestId);
-}
-
-watch([searchQuery, () => chatStore.conversationFilter, () => chatStore.conversationGroupId], ([value]) => {
-  if (searchTimer) clearTimeout(searchTimer);
-  const keyword = value.trim();
-  serverSearchHasMore.value = false;
-  serverSearchNextOffset.value = null;
-  isLoadingMoreSearch.value = false;
-
-  if (keyword.length < 2) {
-    searchRequestId += 1;
-    serverSearchResults.value = null;
-    serverSearchTotal.value = 0;
-    isSearchingConversations.value = false;
-    return;
-  }
-
-  const requestId = ++searchRequestId;
-  searchTimer = setTimeout(() => void runServerSearch(keyword, requestId), 350);
-});
-
-async function loadMoreSearchResults() {
-  const offset = serverSearchNextOffset.value;
-  const keyword = searchQuery.value.trim();
-  if (offset === null || keyword.length < 2 || isLoadingMoreSearch.value || isSearchingConversations.value) return;
-  const requestId = searchRequestId;
-  isLoadingMoreSearch.value = true;
-  try {
-    const page = await searchConversations(keyword, {
-      offset,
-      limit: SEARCH_PAGE_SIZE,
-      filter: chatStore.conversationFilter,
-      groupId: chatStore.conversationGroupId
-    });
-    if (requestId !== searchRequestId) return;
-    const knownIds = new Set((serverSearchResults.value ?? []).map((item) => item.id));
-    serverSearchResults.value = [
-      ...(serverSearchResults.value ?? []),
-      ...page.conversations.filter((item) => !knownIds.has(item.id))
-    ];
-    serverSearchTotal.value = page.total;
-    serverSearchHasMore.value = page.hasMore;
-    serverSearchNextOffset.value = page.nextOffset;
-  } catch {
-    // Keep the current result page; the next click can retry.
-  } finally {
-    if (requestId === searchRequestId) isLoadingMoreSearch.value = false;
-  }
-}
 
 function loadMoreVisibleConversations() {
   if (isServerSearchActive.value) void loadMoreSearchResults();
@@ -549,7 +473,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("storage", handlePreferenceStorageChange);
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   mediaQuery.removeEventListener("change", applyPreferences);
-  if (searchTimer) clearTimeout(searchTimer);
   if (copyTimer) clearTimeout(copyTimer);
   if (presetStatusTimer) clearTimeout(presetStatusTimer);
 });
@@ -963,7 +886,7 @@ function selectConversation(id: string) {
 }
 function startNewConversation() {
   chatStore.startNewConversation();
-  searchQuery.value = "";
+  clearSearch();
   isSidebarOpen.value = false;
   shouldAutoScroll.value = true;
   void nextTick(() => composerInput.value?.focus());
@@ -1248,11 +1171,7 @@ async function confirmDelete() {
         deleteError.value = chatStore.errorMessage || "批量删除失败，请稍后重试。";
         return;
       }
-      if (serverSearchResults.value) {
-        const removed = new Set(bulkIds);
-        serverSearchResults.value = serverSearchResults.value.filter((item) => !removed.has(item.id));
-        serverSearchTotal.value = Math.max(0, serverSearchTotal.value - bulkIds.length);
-      }
+      removeSearchResultsByIds(bulkIds);
       deleteDialog.value?.close();
       pendingBulkDelete.value = null;
       resetConversationSelection();
@@ -1263,10 +1182,7 @@ async function confirmDelete() {
       deleteError.value = chatStore.errorMessage || "删除失败，请稍后重试。";
       return;
     }
-    if (serverSearchResults.value) {
-      serverSearchResults.value = serverSearchResults.value.filter((item) => item.id !== conversation.id);
-      serverSearchTotal.value = Math.max(0, serverSearchTotal.value - 1);
-    }
+    removeSearchResultsByIds([conversation.id]);
     deleteDialog.value?.close();
     pendingDelete.value = null;
   } finally {

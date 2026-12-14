@@ -12,6 +12,7 @@ export default defineConfig({
       reporter: ["text", "lcov"],
       include: [
         "src/composables/useComposerAttachments.ts",
+        "src/composables/useConversationSearch.ts",
         "src/components/AttachmentPreview.vue",
         "src/components/MarkdownContent.vue"
       ],
