@@ -64,6 +64,12 @@ cai/
 - `mappers.ts`：数据库模型到 API 模型的映射
 - `shares.ts`：分享 token 哈希和消息路径计算
 
+`auth` 模块同样区分路由与服务：
+
+- `auth.routes.ts`：HTTP 路由、参数校验和响应编排
+- `auth.service.ts`：会话创建、密码哈希与校验、OAuth 完成、邮箱验证、访客数据合并
+- `auth-audit.ts` / `auth-tokens.ts`：安全审计与一次性 token
+
 ## 聊天请求链路
 
 ```text
