@@ -38,7 +38,7 @@ jobs:
       AI_PROVIDER: mock
       WEB_ORIGIN: http://localhost:5173
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v3
 
@@ -127,7 +127,7 @@ jobs:
       WEB_ORIGIN: http://127.0.0.1:5174
       APP_PUBLIC_URL: http://127.0.0.1:5174
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
